@@ -1314,8 +1314,10 @@ bool ami_tool_info_write_to_tag(AmiToolApp* app) {
     return true;
 }
 
-bool ami_tool_info_save_to_storage(AmiToolApp* app) {
+/* Saves the loaded dump to the NFC folder; on success out_path holds the saved path. */
+static bool ami_tool_info_save_nfc_file(AmiToolApp* app, FuriString* out_path) {
     furi_assert(app);
+    furi_assert(out_path);
 
     if(!app->tag_data || !app->tag_data_valid || !app->storage) {
         return false;
@@ -1344,13 +1346,8 @@ bool ami_tool_info_save_to_storage(AmiToolApp* app) {
         }
     }
 
-    FuriString* path = furi_string_alloc();
-    if(!path) {
-        return false;
-    }
-
     furi_string_printf(
-        path, "%s/%s-%s%s", AMI_TOOL_NFC_FOLDER, id_hex, uid_hex, AMI_TOOL_NFC_EXTENSION);
+        out_path, "%s/%s-%s%s", AMI_TOOL_NFC_FOLDER, id_hex, uid_hex, AMI_TOOL_NFC_EXTENSION);
 
     NfcDevice* device = nfc_device_alloc();
     bool success = false;
@@ -1358,9 +1355,18 @@ bool ami_tool_info_save_to_storage(AmiToolApp* app) {
         amiibo_configure_rf_interface(app->tag_data);
         nfc_device_set_data(
             device, NfcProtocolMfUltralight, (const NfcDeviceData*)app->tag_data);
-        success = nfc_device_save(device, furi_string_get_cstr(path));
+        success = nfc_device_save(device, furi_string_get_cstr(out_path));
         nfc_device_free(device);
     }
+
+    return success;
+}
+
+bool ami_tool_info_save_to_storage(AmiToolApp* app) {
+    furi_assert(app);
+
+    FuriString* path = furi_string_alloc();
+    bool success = ami_tool_info_save_nfc_file(app, path);
 
     if(success) {
         const char* saved_path = furi_string_get_cstr(path);
@@ -1392,16 +1398,42 @@ void ami_tool_info_toggle_pin(AmiToolApp* app) {
         if(!ami_tool_info_get_name_for_id(app, id_hex, name) || furi_string_empty(name)) {
             furi_string_set_str(name, "Amiibo");
         }
-        snprintf(
-            message,
-            sizeof(message),
-            "Pinned %s.\nFind it in Generate >\nPinned Amiibo.",
-            furi_string_get_cstr(name));
+
+        /* Save the dump so the Archive app has a file to list under Favorites. */
+        FuriString* path = furi_string_alloc();
+        bool favorited = false;
+        if(ami_tool_info_save_nfc_file(app, path)) {
+            const char* file_name = strrchr(furi_string_get_cstr(path), '/');
+            favorited = file_name && ami_tool_pins_add_favorite(app, file_name + 1);
+        }
+        furi_string_free(path);
+
+        if(favorited) {
+            snprintf(
+                message,
+                sizeof(message),
+                "Pinned %s.\nFind it in Archive > Favorites\nor Generate > Pinned Amiibo.",
+                furi_string_get_cstr(name));
+        } else {
+            snprintf(
+                message,
+                sizeof(message),
+                "Pinned %s, but could not\nadd it to Archive Favorites.\nCheck storage access.",
+                furi_string_get_cstr(name));
+        }
         furi_string_free(name);
         break;
     }
     case AmiToolPinResultUnpinned:
-        snprintf(message, sizeof(message), "Removed from Pinned Amiibo.");
+        if(ami_tool_pins_remove_favorites(app, id_hex)) {
+            snprintf(
+                message, sizeof(message), "Removed from Pinned Amiibo\nand Archive Favorites.");
+        } else {
+            snprintf(
+                message,
+                sizeof(message),
+                "Unpinned, but could not\nupdate Archive Favorites.\nCheck storage access.");
+        }
         break;
     case AmiToolPinResultFull:
         snprintf(

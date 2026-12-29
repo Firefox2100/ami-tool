@@ -335,6 +335,8 @@ bool ami_tool_pins_normalize_id(const char* input, char* output, size_t output_s
 bool ami_tool_pins_is_pinned(AmiToolApp* app, const char* id_hex);
 AmiToolPinResult ami_tool_pins_toggle(AmiToolApp* app, const char* id_hex);
 bool ami_tool_pins_load(AmiToolApp* app, FuriString** ids, size_t max_ids, size_t* out_count);
+bool ami_tool_pins_add_favorite(AmiToolApp* app, const char* nfc_file_name);
+bool ami_tool_pins_remove_favorites(AmiToolApp* app, const char* id_hex);
 const char* ami_tool_write_status_to_string(AmiToolWriteStatus status);
 AmiToolWriteStatus ami_tool_write_custom_sequence(
     AmiToolApp* app,
