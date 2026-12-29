@@ -1314,6 +1314,8 @@ bool ami_tool_info_write_to_tag(AmiToolApp* app) {
     return true;
 }
 
+static bool ami_tool_info_write_nfc_file(AmiToolApp* app, const char* path);
+
 /* Saves the loaded dump to the NFC folder; on success out_path holds the saved path. */
 static bool ami_tool_info_save_nfc_file(AmiToolApp* app, FuriString* out_path) {
     furi_assert(app);
@@ -1349,13 +1351,22 @@ static bool ami_tool_info_save_nfc_file(AmiToolApp* app, FuriString* out_path) {
     furi_string_printf(
         out_path, "%s/%s-%s%s", AMI_TOOL_NFC_FOLDER, id_hex, uid_hex, AMI_TOOL_NFC_EXTENSION);
 
+    return ami_tool_info_write_nfc_file(app, furi_string_get_cstr(out_path));
+}
+
+/* Writes the loaded dump as an NFC app file at path. */
+static bool ami_tool_info_write_nfc_file(AmiToolApp* app, const char* path) {
+    if(!app->tag_data || !app->tag_data_valid || !path) {
+        return false;
+    }
+
     NfcDevice* device = nfc_device_alloc();
     bool success = false;
     if(device) {
         amiibo_configure_rf_interface(app->tag_data);
         nfc_device_set_data(
             device, NfcProtocolMfUltralight, (const NfcDeviceData*)app->tag_data);
-        success = nfc_device_save(device, furi_string_get_cstr(out_path));
+        success = nfc_device_save(device, path);
         nfc_device_free(device);
     }
 
@@ -1389,7 +1400,8 @@ void ami_tool_info_toggle_pin(AmiToolApp* app) {
     furi_assert(app);
 
     const char* id_hex = app->info_last_has_id ? app->info_last_id : NULL;
-    AmiToolPinResult result = ami_tool_pins_toggle(app, id_hex);
+    FuriString* path = furi_string_alloc();
+    AmiToolPinResult result = ami_tool_pins_toggle(app, id_hex, path);
 
     char message[128];
     switch(result) {
@@ -1399,14 +1411,13 @@ void ami_tool_info_toggle_pin(AmiToolApp* app) {
             furi_string_set_str(name, "Amiibo");
         }
 
-        /* Save the dump so the Archive app has a file to list under Favorites. */
-        FuriString* path = furi_string_alloc();
-        bool favorited = false;
-        if(ami_tool_info_save_nfc_file(app, path)) {
-            const char* file_name = strrchr(furi_string_get_cstr(path), '/');
-            favorited = file_name && ami_tool_pins_add_favorite(app, file_name + 1);
-        }
-        furi_string_free(path);
+        /* Save the dump under the amiibo's name so Archive > Favorites lists it readably. */
+        bool favorited =
+            ami_tool_pins_build_favorite_path(
+                app, id_hex, furi_string_get_cstr(name), path) &&
+            ami_tool_info_write_nfc_file(app, furi_string_get_cstr(path)) &&
+            ami_tool_pins_add_favorite(app, furi_string_get_cstr(path)) &&
+            ami_tool_pins_set_favorite_path(app, id_hex, furi_string_get_cstr(path));
 
         if(favorited) {
             snprintf(
@@ -1424,8 +1435,11 @@ void ami_tool_info_toggle_pin(AmiToolApp* app) {
         furi_string_free(name);
         break;
     }
-    case AmiToolPinResultUnpinned:
-        if(ami_tool_pins_remove_favorites(app, id_hex)) {
+    case AmiToolPinResultUnpinned: {
+        const char* removed = furi_string_empty(path) ? NULL : furi_string_get_cstr(path);
+        bool cleaned = ami_tool_pins_remove_favorites(app, id_hex, removed) &&
+                       ami_tool_pins_delete_pinned_file(app, removed);
+        if(cleaned) {
             snprintf(
                 message, sizeof(message), "Removed from Pinned Amiibo\nand Archive Favorites.");
         } else {
@@ -1435,6 +1449,7 @@ void ami_tool_info_toggle_pin(AmiToolApp* app) {
                 "Unpinned, but could not\nupdate Archive Favorites.\nCheck storage access.");
         }
         break;
+    }
     case AmiToolPinResultFull:
         snprintf(
             message,
@@ -1451,6 +1466,7 @@ void ami_tool_info_toggle_pin(AmiToolApp* app) {
         break;
     }
 
+    furi_string_free(path);
     ami_tool_info_show_action_message(app, message);
 }
 
