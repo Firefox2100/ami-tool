@@ -30,11 +30,6 @@ static void ami_tool_info_widget_callback(GuiButtonType result, InputType type, 
 static void ami_tool_info_actions_submenu_callback(void* context, uint32_t index);
 static void ami_tool_info_show_widget_text(AmiToolApp* app, const char* text);
 static void ami_tool_usage_clear(AmiToolApp* app);
-static bool ami_tool_usage_lookup_entry(
-    AmiToolApp* app,
-    const char* id_hex,
-    FuriString* result,
-    bool* asset_error);
 static bool ami_tool_usage_parse_entries(AmiToolApp* app, const char* entry_line);
 static void ami_tool_info_show_usage_page(AmiToolApp* app);
 static void ami_tool_usage_button_callback(GuiButtonType result, InputType type, void* context);
@@ -264,8 +259,10 @@ static bool ami_tool_info_target_tag_is_blank(const MfUltralightData* tag_data, 
     return true;
 }
 
+/* Finds the "id: ..." line for an ID in one of the asset data files */
 static bool ami_tool_info_lookup_entry(
     AmiToolApp* app,
+    const char* path,
     const char* id_hex,
     FuriString* result,
     bool* asset_error) {
@@ -308,7 +305,7 @@ static bool ami_tool_info_lookup_entry(
 
     FuriString* line = furi_string_alloc();
 
-    if(storage_file_open(file, APP_ASSETS_PATH("amiibo.dat"), FSAM_READ, FSOM_OPEN_EXISTING)) {
+    if(storage_file_open(file, path, FSAM_READ, FSOM_OPEN_EXISTING)) {
         bool in_data_section = false;
         uint8_t buffer[AMI_TOOL_INFO_READ_BUFFER];
 
@@ -376,103 +373,6 @@ static void ami_tool_usage_clear(AmiToolApp* app) {
     app->usage_page_count = 0;
     app->usage_info_visible = false;
     app->usage_nav_pending = false;
-}
-
-static bool ami_tool_usage_lookup_entry(
-    AmiToolApp* app,
-    const char* id_hex,
-    FuriString* result,
-    bool* asset_error) {
-    furi_assert(app);
-    furi_assert(result);
-    if(asset_error) {
-        *asset_error = false;
-    }
-
-    if(!app->storage || !id_hex || id_hex[0] == '\0') {
-        if(asset_error && !app->storage) {
-            *asset_error = true;
-        }
-        return false;
-    }
-
-    const size_t id_len = strlen(id_hex);
-    if(id_len == 0) {
-        return false;
-    }
-
-    char* id_lower = malloc(id_len + 1);
-    if(!id_lower) {
-        return false;
-    }
-    for(size_t i = 0; i < id_len; i++) {
-        id_lower[i] = (char)tolower((unsigned char)id_hex[i]);
-    }
-    id_lower[id_len] = '\0';
-
-    bool found = false;
-    File* file = storage_file_alloc(app->storage);
-    if(!file) {
-        if(asset_error) {
-            *asset_error = true;
-        }
-        free(id_lower);
-        return false;
-    }
-
-    FuriString* line = furi_string_alloc();
-
-    if(storage_file_open(file, APP_ASSETS_PATH("amiibo_usage.dat"), FSAM_READ, FSOM_OPEN_EXISTING)) {
-        bool in_data_section = false;
-        uint8_t buffer[AMI_TOOL_INFO_READ_BUFFER];
-
-        while(true) {
-            size_t read = storage_file_read(file, buffer, sizeof(buffer));
-            if(read == 0) break;
-
-            for(size_t i = 0; i < read; i++) {
-                char ch = (char)buffer[i];
-                if(ch == '\r') continue;
-
-                if(ch == '\n') {
-                    if(in_data_section && !furi_string_empty(line)) {
-                        const char* raw = furi_string_get_cstr(line);
-                        if(strncmp(raw, id_lower, id_len) == 0 && raw[id_len] == ':') {
-                            furi_string_set(result, line);
-                            found = true;
-                            break;
-                        }
-                    } else if(furi_string_empty(line)) {
-                        in_data_section = true;
-                    }
-                    furi_string_reset(line);
-                } else {
-                    furi_string_push_back(line, ch);
-                }
-            }
-
-            if(found) break;
-        }
-
-        if(!found && in_data_section && !furi_string_empty(line)) {
-            const char* raw = furi_string_get_cstr(line);
-            if(strncmp(raw, id_lower, id_len) == 0 && raw[id_len] == ':') {
-                furi_string_set(result, line);
-                found = true;
-            }
-        }
-
-        storage_file_close(file);
-    } else {
-        if(asset_error) {
-            *asset_error = true;
-        }
-    }
-
-    furi_string_free(line);
-    storage_file_free(file);
-    free(id_lower);
-    return found;
 }
 
 static bool ami_tool_usage_is_true(const char* text) {
@@ -630,7 +530,7 @@ static void ami_tool_info_show_usage_page(AmiToolApp* app) {
 
     AmiToolUsageEntry* entry = &app->usage_entries[app->usage_page_index];
     furi_string_reset(app->text_box_store);
-    furi_string_cat_printf(app->text_box_store, "\e#Usage Info %u/%u\n\n", (unsigned)(app->usage_page_index + 1), (unsigned)app->usage_page_count);
+    furi_string_cat_printf(app->text_box_store, "\x1b#Usage Info %u/%u\n\n", (unsigned)(app->usage_page_index + 1), (unsigned)app->usage_page_count);
     furi_string_cat_printf(app->text_box_store, "Game: %s\n", entry->game);
     if(entry->has_usage && entry->usage && entry->usage[0] != '\0') {
         furi_string_cat(app->text_box_store, "Usage: ");
@@ -799,7 +699,7 @@ static void ami_tool_info_format_entry(
     const char* type = (field_count > 4 && fields[4]) ? fields[4] : "Unknown";
     const char* releases = (field_count > 5 && fields[5]) ? fields[5] : "N/A";
 
-    furi_string_cat_printf(app->text_box_store, "\e#%s\n\n", name);
+    furi_string_cat_printf(app->text_box_store, "\x1b#%s\n\n", name);
     ami_tool_info_append_uid(app, app->text_box_store);
     if(id_hex && id_hex[0] != '\0') {
         ami_tool_info_append_field(app->text_box_store, "ID", id_hex);
@@ -823,7 +723,7 @@ bool ami_tool_info_get_name_for_id(AmiToolApp* app, const char* id_hex, FuriStri
 
     FuriString* entry = furi_string_alloc();
     bool asset_error = false;
-    bool found = ami_tool_info_lookup_entry(app, id_hex, entry, &asset_error);
+    bool found = ami_tool_info_lookup_entry(app, APP_ASSETS_PATH("amiibo.dat"), id_hex, entry, &asset_error);
 
     if(found) {
         const char* raw = furi_string_get_cstr(entry);
@@ -913,7 +813,7 @@ void ami_tool_info_show_page(AmiToolApp* app, const char* id_hex, bool from_read
 
     FuriString* entry = furi_string_alloc();
     bool asset_error = false;
-    bool found = ami_tool_info_lookup_entry(app, id_hex, entry, &asset_error);
+    bool found = ami_tool_info_lookup_entry(app, APP_ASSETS_PATH("amiibo.dat"), id_hex, entry, &asset_error);
 
     if(found) {
         ami_tool_info_format_entry(
@@ -976,7 +876,8 @@ bool ami_tool_info_show_usage(AmiToolApp* app) {
 
     FuriString* entry = furi_string_alloc();
     bool asset_error = false;
-    bool found = ami_tool_usage_lookup_entry(app, app->info_last_id, entry, &asset_error);
+    bool found = ami_tool_info_lookup_entry(
+        app, APP_ASSETS_PATH("amiibo_usage.dat"), app->info_last_id, entry, &asset_error);
     bool success = false;
 
     if(found) {
@@ -1814,4 +1715,205 @@ void ami_tool_info_abort_write(AmiToolApp* app) {
     app->write_in_progress = false;
     app->write_waiting_for_tag = false;
     app->write_cancel_requested = false;
+}
+
+static int8_t ami_tool_info_hex_value(char ch) {
+    if(ch >= '0' && ch <= '9') {
+        return (int8_t)(ch - '0');
+    }
+    ch = (char)tolower((unsigned char)ch);
+    if(ch >= 'a' && ch <= 'f') {
+        return (int8_t)(10 + (ch - 'a'));
+    }
+    return -1;
+}
+
+static bool ami_tool_info_parse_uuid(const char* hex, uint8_t* out, size_t out_len) {
+    if(!hex || !out || out_len == 0) {
+        return false;
+    }
+    size_t required = out_len * 2;
+    if(strlen(hex) < required) {
+        return false;
+    }
+    for(size_t i = 0; i < out_len; i++) {
+        char hi_char = hex[i * 2];
+        char lo_char = hex[i * 2 + 1];
+        if(hi_char == '\0' || lo_char == '\0') {
+            return false;
+        }
+        int8_t hi = ami_tool_info_hex_value(hi_char);
+        int8_t lo = ami_tool_info_hex_value(lo_char);
+        if(hi < 0 || lo < 0) {
+            return false;
+        }
+        out[i] = (uint8_t)((hi << 4) | lo);
+    }
+    return true;
+}
+
+/* Reporting the failure reason is adapted from PR #5 by savemosca. */
+bool ami_tool_info_build_dump(
+    AmiToolApp* app,
+    const char* id_hex,
+    const char** error_message) {
+    furi_assert(error_message);
+
+    if(!app || !app->tag_data || !id_hex) {
+        *error_message = "Missing data buffer";
+        return false;
+    }
+
+    uint8_t uuid[8];
+    if(!ami_tool_info_parse_uuid(id_hex, uuid, sizeof(uuid))) {
+        *error_message = "Invalid character ID";
+        return false;
+    }
+
+    ami_tool_clear_cached_tag(app);
+
+    Ntag21xMetadataHeader header;
+    RfidxStatus status = amiibo_generate(uuid, app->tag_data, &header);
+    if(status != RFIDX_OK) {
+        *error_message = "Tag data setup failed";
+        return false;
+    }
+
+    if(!ami_tool_has_retail_key(app)) {
+        *error_message = "Retail key not loaded";
+        return false;
+    }
+
+    const DumpedKeys* keys = (const DumpedKeys*)app->retail_key;
+    DerivedKey data_key = {0};
+    DerivedKey tag_key = {0};
+
+    status = amiibo_derive_key(&keys->data, app->tag_data, &data_key);
+    if(status != RFIDX_OK) {
+        *error_message = "Data key derivation failed";
+        return false;
+    }
+    status = amiibo_derive_key(&keys->tag, app->tag_data, &tag_key);
+    if(status != RFIDX_OK) {
+        *error_message = "Tag key derivation failed";
+        return false;
+    }
+
+    status = amiibo_sign_payload(&tag_key, &data_key, app->tag_data);
+    if(status != RFIDX_OK) {
+        *error_message = "Signing failed";
+        return false;
+    }
+
+    status = amiibo_cipher(&data_key, app->tag_data);
+    if(status != RFIDX_OK) {
+        *error_message = "Encryption failed";
+        return false;
+    }
+
+    if(app->tag_data->pages_total < 2) {
+        *error_message = "Invalid page count";
+        return false;
+    }
+
+    uint8_t uid[7];
+    memcpy(uid, app->tag_data->page[0].data, 3);
+    memcpy(uid + 3, app->tag_data->page[1].data, 4);
+    ami_tool_store_uid(app, uid, sizeof(uid));
+    if(ami_tool_compute_password_from_uid(uid, sizeof(uid), &app->tag_password)) {
+        app->tag_password_valid = true;
+    } else {
+        app->tag_password_valid = false;
+        memset(&app->tag_password, 0, sizeof(app->tag_password));
+    }
+    static const uint8_t default_pack[4] = {0x80, 0x80, 0x00, 0x00};
+    memcpy(app->tag_pack, default_pack, sizeof(default_pack));
+    app->tag_pack_valid = true;
+
+    app->tag_data_valid = true;
+    return true;
+}
+
+/* Actions offered on the Amiibo info screen, shared by every scene that shows it */
+bool ami_tool_info_handle_action_event(AmiToolApp* app, uint32_t event) {
+    switch(event) {
+    case AmiToolEventInfoWriteStarted:
+    case AmiToolEventInfoWriteSuccess:
+    case AmiToolEventInfoWriteFailed:
+    case AmiToolEventInfoWriteCancelled:
+        ami_tool_info_handle_write_event(app, event);
+        return true;
+    case AmiToolEventInfoShowActions:
+        ami_tool_info_show_actions_menu(app);
+        return true;
+    case AmiToolEventInfoActionEmulate:
+        if(!ami_tool_info_start_emulation(app)) {
+            ami_tool_info_show_action_message(
+                app, "Unable to start emulation.\nNo Amiibo data is loaded.");
+        }
+        return true;
+    case AmiToolEventInfoActionUsage:
+        ami_tool_info_show_usage(app);
+        return true;
+    case AmiToolEventInfoActionChangeUid:
+        if(!ami_tool_info_change_uid(app)) {
+            ami_tool_info_show_action_message(
+                app, "Unable to change UID.\nInstall key_retail.bin and try again.");
+        }
+        return true;
+    case AmiToolEventInfoActionWriteTag:
+        if(!ami_tool_info_write_to_tag(app)) {
+            ami_tool_info_show_action_message(
+                app,
+                "Unable to write tag.\nUse a blank NTAG215 and make\nsure key_retail.bin is installed.");
+        }
+        return true;
+    case AmiToolEventInfoActionSaveToStorage:
+        if(!ami_tool_info_save_to_storage(app)) {
+            ami_tool_info_show_action_message(
+                app, "Unable to save Amiibo.\nCheck storage access.");
+        }
+        return true;
+    case AmiToolEventInfoActionTogglePin:
+        ami_tool_info_toggle_pin(app);
+        return true;
+    case AmiToolEventUsagePrevPage:
+        ami_tool_info_navigate_usage(app, -1);
+        return true;
+    case AmiToolEventUsageNextPage:
+        ami_tool_info_navigate_usage(app, 1);
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* Returns true if Back was used up by a write, emulation or an info sub-screen */
+bool ami_tool_info_handle_back(AmiToolApp* app) {
+    if(app->write_in_progress) {
+        if(app->write_waiting_for_tag) {
+            ami_tool_info_request_write_cancel(app);
+        }
+        return true;
+    }
+    if(app->info_emulation_active) {
+        ami_tool_info_stop_emulation(app);
+        ami_tool_info_show_actions_menu(app);
+        return true;
+    }
+    if(app->usage_info_visible) {
+        app->usage_info_visible = false;
+        ami_tool_info_show_actions_menu(app);
+        return true;
+    }
+    if(app->info_action_message_visible) {
+        ami_tool_info_show_actions_menu(app);
+        return true;
+    }
+    if(app->info_actions_visible) {
+        app->info_actions_visible = false;
+        ami_tool_info_refresh_current_page(app);
+        return true;
+    }
+    return false;
 }

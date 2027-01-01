@@ -372,6 +372,9 @@ bool ami_tool_info_get_name_for_id(AmiToolApp* app, const char* id_hex, FuriStri
 void ami_tool_info_handle_write_event(AmiToolApp* app, AmiToolCustomEvent event);
 bool ami_tool_info_request_write_cancel(AmiToolApp* app);
 void ami_tool_info_abort_write(AmiToolApp* app);
+bool ami_tool_info_build_dump(AmiToolApp* app, const char* id_hex, const char** error_message);
+bool ami_tool_info_handle_action_event(AmiToolApp* app, uint32_t event);
+bool ami_tool_info_handle_back(AmiToolApp* app);
 bool ami_tool_compute_password_from_uid(
     const uint8_t* uid,
     size_t uid_len,

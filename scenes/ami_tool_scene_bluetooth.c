@@ -88,110 +88,13 @@ static void ami_tool_scene_bluetooth_send_uid_response(AmiToolApp* app) {
     }
 }
 
-static int8_t ami_tool_scene_bluetooth_hex_value(char ch) {
-    if(ch >= '0' && ch <= '9') {
-        return (int8_t)(ch - '0');
-    }
-
-    ch = (char)tolower((unsigned char)ch);
-    if(ch >= 'a' && ch <= 'f') {
-        return (int8_t)(10 + (ch - 'a'));
-    }
-
-    return -1;
-}
-
-static bool
-    ami_tool_scene_bluetooth_parse_uuid(const char* hex, uint8_t* out, size_t out_len) {
-    if(!hex || !out || out_len == 0) {
-        return false;
-    }
-
-    size_t required = out_len * 2;
-    if(strlen(hex) < required) {
-        return false;
-    }
-
-    for(size_t i = 0; i < out_len; i++) {
-        int8_t hi = ami_tool_scene_bluetooth_hex_value(hex[i * 2]);
-        int8_t lo = ami_tool_scene_bluetooth_hex_value(hex[i * 2 + 1]);
-        if(hi < 0 || lo < 0) {
-            return false;
-        }
-        out[i] = (uint8_t)((hi << 4) | lo);
-    }
-
-    return true;
-}
-
 static bool ami_tool_scene_bluetooth_prepare_dump(AmiToolApp* app, const char* id_hex) {
-    if(!app || !app->tag_data || !id_hex) {
-        return false;
-    }
-
     if(!ami_tool_has_retail_key(app) && ami_tool_load_retail_key(app) != AmiToolRetailKeyStatusOk) {
         return false;
     }
 
-    uint8_t uuid[AMI_TOOL_BT_AMIIBO_ID_LEN];
-    if(!ami_tool_scene_bluetooth_parse_uuid(id_hex, uuid, sizeof(uuid))) {
-        return false;
-    }
-
-    ami_tool_clear_cached_tag(app);
-
-    Ntag21xMetadataHeader header;
-    RfidxStatus status = amiibo_generate(uuid, app->tag_data, &header);
-    if(status != RFIDX_OK) {
-        return false;
-    }
-
-    const DumpedKeys* keys = (const DumpedKeys*)app->retail_key;
-    DerivedKey data_key = {0};
-    DerivedKey tag_key = {0};
-
-    status = amiibo_derive_key(&keys->data, app->tag_data, &data_key);
-    if(status != RFIDX_OK) {
-        return false;
-    }
-
-    status = amiibo_derive_key(&keys->tag, app->tag_data, &tag_key);
-    if(status != RFIDX_OK) {
-        return false;
-    }
-
-    status = amiibo_sign_payload(&tag_key, &data_key, app->tag_data);
-    if(status != RFIDX_OK) {
-        return false;
-    }
-
-    status = amiibo_cipher(&data_key, app->tag_data);
-    if(status != RFIDX_OK) {
-        return false;
-    }
-
-    if(app->tag_data->pages_total < 2) {
-        return false;
-    }
-
-    uint8_t uid[7];
-    memcpy(uid, app->tag_data->page[0].data, 3);
-    memcpy(uid + 3, app->tag_data->page[1].data, 4);
-    ami_tool_store_uid(app, uid, sizeof(uid));
-
-    if(ami_tool_compute_password_from_uid(uid, sizeof(uid), &app->tag_password)) {
-        app->tag_password_valid = true;
-    } else {
-        app->tag_password_valid = false;
-        memset(&app->tag_password, 0, sizeof(app->tag_password));
-    }
-
-    static const uint8_t default_pack[4] = {0x80, 0x80, 0x00, 0x00};
-    memcpy(app->tag_pack, default_pack, sizeof(default_pack));
-    app->tag_pack_valid = true;
-    app->tag_data_valid = true;
-
-    return true;
+    const char* error_message = NULL;
+    return ami_tool_info_build_dump(app, id_hex, &error_message);
 }
 
 static bool ami_tool_scene_bluetooth_queue_generate_command(

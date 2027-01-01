@@ -24,11 +24,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - run: pip install requests
+      - run: pip install --only-binary :all: --require-hashes -r .github/requirements-assets.txt
       - run: python amiibo_api_to_assets.py
       # A failure here stops the job, so bad data is never committed.
       - name: Check asset files
         run: python tests/check_assets.py
-      - uses: stefanzweifel/git-auto-commit-action@v7
+      - uses: stefanzweifel/git-auto-commit-action@ba8f12b1ba51822476f48735ae8e6308bd9f8be6 # v7.3.1
         with:
           commit_message: "chore: update Amiibo asset files"

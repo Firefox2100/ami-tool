@@ -210,13 +210,10 @@ bool ami_tool_scene_read_on_event(void* context, SceneManagerEvent event) {
     AmiToolApp* app = context;
 
     if(event.type == SceneManagerEventTypeCustom) {
-        switch(event.event) {
-        case AmiToolEventInfoWriteStarted:
-        case AmiToolEventInfoWriteSuccess:
-        case AmiToolEventInfoWriteFailed:
-        case AmiToolEventInfoWriteCancelled:
-            ami_tool_info_handle_write_event(app, event.event);
+        if(ami_tool_info_handle_action_event(app, event.event)) {
             return true;
+        }
+        switch(event.event) {
         case AmiToolEventReadSuccess:
             ami_tool_notify(app, true);
             ami_tool_scene_read_stop_thread(app);
@@ -233,74 +230,11 @@ bool ami_tool_scene_read_on_event(void* context, SceneManagerEvent event) {
             ami_tool_scene_read_stop_thread(app);
             ami_tool_scene_read_show_error(app);
             return true;
-        case AmiToolEventInfoShowActions:
-            ami_tool_info_show_actions_menu(app);
-            return true;
-        case AmiToolEventInfoActionEmulate:
-            if(!ami_tool_info_start_emulation(app)) {
-                ami_tool_info_show_action_message(
-                    app, "Unable to start emulation.\nRead or generate an Amiibo first.");
-            }
-            return true;
-        case AmiToolEventInfoActionUsage:
-            ami_tool_info_show_usage(app);
-            return true;
-        case AmiToolEventInfoActionChangeUid:
-            if(!ami_tool_info_change_uid(app)) {
-                ami_tool_info_show_action_message(
-                    app, "Unable to change UID.\nInstall key_retail.bin and try again.");
-            }
-            return true;
-        case AmiToolEventInfoActionWriteTag:
-            if(!ami_tool_info_write_to_tag(app)) {
-                ami_tool_info_show_action_message(
-                    app,
-                    "Unable to write tag.\nUse a blank NTAG215 and make\nsure key_retail.bin is installed.");
-            }
-            return true;
-        case AmiToolEventInfoActionSaveToStorage:
-            if(!ami_tool_info_save_to_storage(app)) {
-                ami_tool_info_show_action_message(
-                    app,
-                    "Unable to save Amiibo.\nRead or generate one first\nand check storage access.");
-            }
-            return true;
-        case AmiToolEventInfoActionTogglePin:
-            ami_tool_info_toggle_pin(app);
-            return true;
-        case AmiToolEventUsagePrevPage:
-            ami_tool_info_navigate_usage(app, -1);
-            return true;
-        case AmiToolEventUsageNextPage:
-            ami_tool_info_navigate_usage(app, 1);
-            return true;
         default:
             break;
         }
     } else if(event.type == SceneManagerEventTypeBack) {
-        if(app->write_in_progress) {
-            if(app->write_waiting_for_tag) {
-                ami_tool_info_request_write_cancel(app);
-            }
-            return true;
-        }
-        if(app->info_emulation_active) {
-            ami_tool_info_stop_emulation(app);
-            ami_tool_info_show_actions_menu(app);
-            return true;
-        }
-        if(app->usage_info_visible) {
-            app->usage_info_visible = false;
-            ami_tool_info_show_actions_menu(app);
-            return true;
-        }
-        if(app->info_action_message_visible) {
-            ami_tool_info_show_actions_menu(app);
-            return true;
-        }
-        if(app->info_actions_visible) {
-            app->info_actions_visible = false;
-            ami_tool_info_refresh_current_page(app);
+        if(ami_tool_info_handle_back(app)) {
             return true;
         }
         app->read_scene_active = false;

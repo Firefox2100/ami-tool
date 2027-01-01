@@ -37,13 +37,6 @@ static void ami_tool_scene_generate_show_pinned_menu(AmiToolApp* app);
 static bool ami_tool_scene_generate_load_pinned_page(AmiToolApp* app);
 static void ami_tool_scene_generate_show_amiibo_placeholder(AmiToolApp* app, size_t amiibo_index);
 static void ami_tool_scene_generate_clear_selected_game(AmiToolApp* app);
-static int8_t ami_tool_scene_generate_hex_value(char ch);
-static bool ami_tool_scene_generate_parse_uuid(const char* hex, uint8_t* out, size_t out_len);
-static bool ami_tool_scene_generate_prepare_dump(
-    AmiToolApp* app,
-    const char* id_hex,
-    const char** error_message);
-
 static void ami_tool_scene_generate_clear_selected_game(AmiToolApp* app) {
     if(app->generate_selected_game) {
         furi_string_reset(app->generate_selected_game);
@@ -69,123 +62,6 @@ void ami_tool_generate_clear_amiibo_cache(AmiToolApp* app) {
     app->generate_amiibo_count = 0;
     app->generate_page_offset = 0;
     app->generate_selected_index = 0;
-}
-
-static int8_t ami_tool_scene_generate_hex_value(char ch) {
-    if(ch >= '0' && ch <= '9') {
-        return (int8_t)(ch - '0');
-    }
-    ch = (char)tolower((unsigned char)ch);
-    if(ch >= 'a' && ch <= 'f') {
-        return (int8_t)(10 + (ch - 'a'));
-    }
-    return -1;
-}
-
-static bool ami_tool_scene_generate_parse_uuid(const char* hex, uint8_t* out, size_t out_len) {
-    if(!hex || !out || out_len == 0) {
-        return false;
-    }
-    size_t required = out_len * 2;
-    if(strlen(hex) < required) {
-        return false;
-    }
-    for(size_t i = 0; i < out_len; i++) {
-        char hi_char = hex[i * 2];
-        char lo_char = hex[i * 2 + 1];
-        if(hi_char == '\0' || lo_char == '\0') {
-            return false;
-        }
-        int8_t hi = ami_tool_scene_generate_hex_value(hi_char);
-        int8_t lo = ami_tool_scene_generate_hex_value(lo_char);
-        if(hi < 0 || lo < 0) {
-            return false;
-        }
-        out[i] = (uint8_t)((hi << 4) | lo);
-    }
-    return true;
-}
-
-/* Reporting the failure reason is adapted from PR #5 by savemosca. */
-static bool ami_tool_scene_generate_prepare_dump(
-    AmiToolApp* app,
-    const char* id_hex,
-    const char** error_message) {
-    furi_assert(error_message);
-
-    if(!app || !app->tag_data || !id_hex) {
-        *error_message = "Missing data buffer";
-        return false;
-    }
-
-    uint8_t uuid[8];
-    if(!ami_tool_scene_generate_parse_uuid(id_hex, uuid, sizeof(uuid))) {
-        *error_message = "Invalid character ID";
-        return false;
-    }
-
-    ami_tool_clear_cached_tag(app);
-
-    Ntag21xMetadataHeader header;
-    RfidxStatus status = amiibo_generate(uuid, app->tag_data, &header);
-    if(status != RFIDX_OK) {
-        *error_message = "Tag data setup failed";
-        return false;
-    }
-
-    if(!ami_tool_has_retail_key(app)) {
-        *error_message = "Retail key not loaded";
-        return false;
-    }
-
-    const DumpedKeys* keys = (const DumpedKeys*)app->retail_key;
-    DerivedKey data_key = {0};
-    DerivedKey tag_key = {0};
-
-    status = amiibo_derive_key(&keys->data, app->tag_data, &data_key);
-    if(status != RFIDX_OK) {
-        *error_message = "Data key derivation failed";
-        return false;
-    }
-    status = amiibo_derive_key(&keys->tag, app->tag_data, &tag_key);
-    if(status != RFIDX_OK) {
-        *error_message = "Tag key derivation failed";
-        return false;
-    }
-
-    status = amiibo_sign_payload(&tag_key, &data_key, app->tag_data);
-    if(status != RFIDX_OK) {
-        *error_message = "Signing failed";
-        return false;
-    }
-
-    status = amiibo_cipher(&data_key, app->tag_data);
-    if(status != RFIDX_OK) {
-        *error_message = "Encryption failed";
-        return false;
-    }
-
-    if(app->tag_data->pages_total < 2) {
-        *error_message = "Invalid page count";
-        return false;
-    }
-
-    uint8_t uid[7];
-    memcpy(uid, app->tag_data->page[0].data, 3);
-    memcpy(uid + 3, app->tag_data->page[1].data, 4);
-    ami_tool_store_uid(app, uid, sizeof(uid));
-    if(ami_tool_compute_password_from_uid(uid, sizeof(uid), &app->tag_password)) {
-        app->tag_password_valid = true;
-    } else {
-        app->tag_password_valid = false;
-        memset(&app->tag_password, 0, sizeof(app->tag_password));
-    }
-    static const uint8_t default_pack[4] = {0x80, 0x80, 0x00, 0x00};
-    memcpy(app->tag_pack, default_pack, sizeof(default_pack));
-    app->tag_pack_valid = true;
-
-    app->tag_data_valid = true;
-    return true;
 }
 
 static void ami_tool_scene_generate_submenu_callback(void* context, uint32_t index);
@@ -993,7 +869,7 @@ static void ami_tool_scene_generate_show_amiibo_placeholder(AmiToolApp* app, siz
     id_hex[id_len] = '\0';
 
     const char* error_message = "Unknown error";
-    if(!ami_tool_scene_generate_prepare_dump(app, id_hex, &error_message)) {
+    if(!ami_tool_info_build_dump(app, id_hex, &error_message)) {
         furi_string_printf(
             app->text_box_store,
             "Unable to generate Amiibo dump.\n\n%s\nID: %s",
@@ -1186,45 +1062,10 @@ bool ami_tool_scene_generate_on_event(void* context, SceneManagerEvent event) {
     AmiToolApp* app = context;
 
     if(event.type == SceneManagerEventTypeCustom) {
+        if(ami_tool_info_handle_action_event(app, event.event)) {
+            return true;
+        }
         switch(event.event) {
-        case AmiToolEventInfoWriteStarted:
-        case AmiToolEventInfoWriteSuccess:
-        case AmiToolEventInfoWriteFailed:
-        case AmiToolEventInfoWriteCancelled:
-            ami_tool_info_handle_write_event(app, event.event);
-            return true;
-        case AmiToolEventInfoShowActions:
-            ami_tool_info_show_actions_menu(app);
-            return true;
-        case AmiToolEventInfoActionEmulate:
-            if(!ami_tool_info_start_emulation(app)) {
-                ami_tool_info_show_action_message(
-                    app, "Unable to start emulation.\nGenerate or read an Amiibo first.");
-            }
-            return true;
-        case AmiToolEventInfoActionUsage:
-            ami_tool_info_show_usage(app);
-            return true;
-        case AmiToolEventInfoActionChangeUid:
-            if(!ami_tool_info_change_uid(app)) {
-                ami_tool_info_show_action_message(
-                    app, "Unable to change UID.\nInstall key_retail.bin and try again.");
-            }
-            return true;
-        case AmiToolEventInfoActionWriteTag:
-            if(!ami_tool_info_write_to_tag(app)) {
-                ami_tool_info_show_action_message(
-                    app,
-                    "Unable to write tag.\nUse a blank NTAG215 and make\nsure key_retail.bin is installed.");
-            }
-            return true;
-        case AmiToolEventInfoActionSaveToStorage:
-            if(!ami_tool_info_save_to_storage(app)) {
-                ami_tool_info_show_action_message(
-                    app,
-                    "Unable to save Amiibo.\nGenerate or read one first\nand check storage access.");
-            }
-            return true;
         case AmiToolEventSearchEntered:
             ami_tool_scene_generate_show_search_results(app);
             return true;
@@ -1236,44 +1077,13 @@ bool ami_tool_scene_generate_on_event(void* context, SceneManagerEvent event) {
                     app, event.event == AmiToolEventPageRight ? 1 : -1);
             }
             return true;
-        case AmiToolEventInfoActionTogglePin:
-            ami_tool_info_toggle_pin(app);
-            return true;
-        case AmiToolEventUsagePrevPage:
-            ami_tool_info_navigate_usage(app, -1);
-            return true;
-        case AmiToolEventUsageNextPage:
-            ami_tool_info_navigate_usage(app, 1);
-            return true;
         default:
             break;
         }
     }
 
     if(event.type == SceneManagerEventTypeBack) {
-        if(app->write_in_progress) {
-            if(app->write_waiting_for_tag) {
-                ami_tool_info_request_write_cancel(app);
-            }
-            return true;
-        }
-        if(app->info_emulation_active) {
-            ami_tool_info_stop_emulation(app);
-            ami_tool_info_show_actions_menu(app);
-            return true;
-        }
-        if(app->usage_info_visible) {
-            app->usage_info_visible = false;
-            ami_tool_info_show_actions_menu(app);
-            return true;
-        }
-        if(app->info_action_message_visible) {
-            ami_tool_info_show_actions_menu(app);
-            return true;
-        }
-        if(app->info_actions_visible) {
-            app->info_actions_visible = false;
-            ami_tool_info_refresh_current_page(app);
+        if(ami_tool_info_handle_back(app)) {
             return true;
         }
         switch(app->generate_state) {
