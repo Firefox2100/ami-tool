@@ -130,11 +130,8 @@ AmiToolApp* ami_tool_alloc(void) {
     app->amiibo_link_last_hash = 0;
     app->amiibo_link_last_change_tick = 0;
     app->amiibo_link_completion_pending = false;
-    app->amiibo_link_current_auth0 = 0xFF;
-    app->amiibo_link_pending_auth0 = 0xFF;
-    app->amiibo_link_auth0_override_active = false;
-    app->amiibo_link_access_snapshot_valid = false;
-    memset(app->amiibo_link_access_snapshot, 0, sizeof(app->amiibo_link_access_snapshot));
+    app->amiibo_link_guard_thread = NULL;
+    app->amiibo_link_guard_running = false;
     app->amiibo_link_completion_marker_valid = false;
     memset(app->amiibo_link_completion_marker, 0, sizeof(app->amiibo_link_completion_marker));
 

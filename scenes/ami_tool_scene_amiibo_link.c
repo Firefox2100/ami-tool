@@ -3,11 +3,12 @@
 #include <string.h>
 
 #define AMI_TOOL_AMIIBO_LINK_COMPLETION_PAGE (129U)
+#define AMI_TOOL_AMIIBO_LINK_GUARD_STACK_SIZE (1024U)
+#define AMI_TOOL_AMIIBO_LINK_GUARD_PERIOD_MS  (1U)
+#define AMI_TOOL_AMIIBO_LINK_CFGLCK_MASK      (0x40U)
+#define TAG                                   "AmiTool"
 
 static void ami_tool_scene_amiibo_link_handle_completion(AmiToolApp* app);
-static void ami_tool_scene_amiibo_link_reset_config_tracking(AmiToolApp* app);
-static void ami_tool_scene_amiibo_link_monitor_config(AmiToolApp* app);
-static void ami_tool_scene_amiibo_link_restore_pending_auth0(AmiToolApp* app);
 static bool ami_tool_scene_amiibo_link_regenerate_template(AmiToolApp* app);
 static void ami_tool_scene_amiibo_link_capture_completion_marker(AmiToolApp* app);
 static bool ami_tool_scene_amiibo_link_marker_written(const AmiToolApp* app);
@@ -24,78 +25,74 @@ static size_t ami_tool_scene_amiibo_link_config_start_page(const AmiToolApp* app
     return app->tag_data->pages_total - 4;
 }
 
-static void ami_tool_scene_amiibo_link_reset_config_tracking(AmiToolApp* app) {
-    if(!app) {
-        return;
-    }
-    app->amiibo_link_auth0_override_active = false;
-    app->amiibo_link_pending_auth0 = 0xFF;
-    app->amiibo_link_current_auth0 = 0xFF;
-    app->amiibo_link_access_snapshot_valid = false;
-    memset(app->amiibo_link_access_snapshot, 0, sizeof(app->amiibo_link_access_snapshot));
+/*
+ * A real NTAG215 applies AUTH0 and CFGLCK only after the reader deselects it,
+ * but the firmware listener applies them on the very next command
+ * (flipperzero-firmware issue 4321). Hold both off until the writer has set all
+ * four protections: static lock, dynamic lock, AUTH0 and CFGLCK. Writers order
+ * these differently, so no single one of them marks the end.
+ *
+ * The next write can arrive a few milliseconds later, too soon for the scene
+ * tick, so this runs on its own thread. It has to change the listener's copy of
+ * the tag: app->tag_data is a different buffer.
+ */
+static int32_t ami_tool_scene_amiibo_link_guard_worker(void* context) {
+    AmiToolApp* app = context;
+    /* The listener owns this buffer and only exposes it as const */
+    MfUltralightData* data = (MfUltralightData*)nfc_listener_get_data(
+        app->emulation_listener, NfcProtocolMfUltralight);
 
-    if(app->tag_data && app->tag_data->pages_total >= 4) {
-        size_t config_start = ami_tool_scene_amiibo_link_config_start_page(app);
-        app->amiibo_link_current_auth0 = app->tag_data->page[config_start].data[3];
-        memcpy(
-            app->amiibo_link_access_snapshot,
-            app->tag_data->page[config_start + 1].data,
-            MF_ULTRALIGHT_PAGE_SIZE);
-        app->amiibo_link_access_snapshot_valid = true;
+    const size_t config_start = data->pages_total - 4;
+    uint8_t* auth0 = &data->page[config_start].data[3];
+    uint8_t* access = &data->page[config_start + 1].data[0];
+    const uint8_t* static_lock = &data->page[2].data[2];
+    const uint8_t* dynamic_lock = &data->page[config_start - 1].data[0];
+
+    uint8_t held_auth0 = 0xFF;
+    uint8_t held_cfglck = 0;
+
+    while(app->amiibo_link_guard_running) {
+        if(*auth0 != 0xFF) {
+            held_auth0 = *auth0;
+            *auth0 = 0xFF;
+            FURI_LOG_I(TAG, "Holding AUTH0 %02X", held_auth0);
+        }
+        if(*access & AMI_TOOL_AMIIBO_LINK_CFGLCK_MASK) {
+            held_cfglck = AMI_TOOL_AMIIBO_LINK_CFGLCK_MASK;
+            *access &= (uint8_t)~AMI_TOOL_AMIIBO_LINK_CFGLCK_MASK;
+            FURI_LOG_I(TAG, "Holding CFGLCK");
+        }
+        if(held_auth0 != 0xFF && held_cfglck && (static_lock[0] || static_lock[1]) &&
+           (dynamic_lock[0] || dynamic_lock[1] || dynamic_lock[2])) {
+            *auth0 = held_auth0;
+            *access |= held_cfglck;
+            FURI_LOG_I(TAG, "Write complete, AUTH0 %02X and CFGLCK applied", held_auth0);
+            break;
+        }
+        furi_delay_ms(AMI_TOOL_AMIIBO_LINK_GUARD_PERIOD_MS);
     }
+
+    return 0;
 }
 
-static void ami_tool_scene_amiibo_link_monitor_config(AmiToolApp* app) {
-    if(!app || !app->tag_data || app->tag_data->pages_total < 4) {
-        return;
-    }
-
-    /* Keep local tag cache synced with listener writes before inspecting config */
-    ami_tool_scene_amiibo_link_sync_listener_data(app);
-
-    size_t config_start = ami_tool_scene_amiibo_link_config_start_page(app);
-    uint8_t* config_page = app->tag_data->page[config_start].data;
-    uint8_t desired_auth0 = config_page[3];
-
-    if(!app->amiibo_link_auth0_override_active) {
-        if(desired_auth0 != app->amiibo_link_current_auth0) {
-            if(desired_auth0 == 0xFF) {
-                app->amiibo_link_current_auth0 = desired_auth0;
-            } else {
-                app->amiibo_link_pending_auth0 = desired_auth0;
-                app->amiibo_link_auth0_override_active = true;
-                app->amiibo_link_current_auth0 = 0xFF;
-                config_page[3] = 0xFF;
-            }
-        }
-    } else if(app->amiibo_link_access_snapshot_valid) {
-        uint8_t* access_page = app->tag_data->page[config_start + 1].data;
-        if(memcmp(
-               access_page,
-               app->amiibo_link_access_snapshot,
-               MF_ULTRALIGHT_PAGE_SIZE) != 0) {
-            memcpy(
-                app->amiibo_link_access_snapshot,
-                access_page,
-                MF_ULTRALIGHT_PAGE_SIZE);
-            config_page[3] = app->amiibo_link_pending_auth0;
-            app->amiibo_link_current_auth0 = app->amiibo_link_pending_auth0;
-            app->amiibo_link_auth0_override_active = false;
-        }
-    }
+static void ami_tool_scene_amiibo_link_start_guard(AmiToolApp* app) {
+    app->amiibo_link_guard_running = true;
+    app->amiibo_link_guard_thread = furi_thread_alloc_ex(
+        "AmiToolGuard",
+        AMI_TOOL_AMIIBO_LINK_GUARD_STACK_SIZE,
+        ami_tool_scene_amiibo_link_guard_worker,
+        app);
+    furi_thread_start(app->amiibo_link_guard_thread);
 }
 
-static void ami_tool_scene_amiibo_link_restore_pending_auth0(AmiToolApp* app) {
-    if(!app || !app->tag_data || app->tag_data->pages_total < 4) {
+void ami_tool_amiibo_link_stop_guard(AmiToolApp* app) {
+    if(!app || !app->amiibo_link_guard_thread) {
         return;
     }
-    if(!app->amiibo_link_auth0_override_active) {
-        return;
-    }
-    size_t config_start = ami_tool_scene_amiibo_link_config_start_page(app);
-    app->tag_data->page[config_start].data[3] = app->amiibo_link_pending_auth0;
-    app->amiibo_link_current_auth0 = app->amiibo_link_pending_auth0;
-    app->amiibo_link_auth0_override_active = false;
+    app->amiibo_link_guard_running = false;
+    furi_thread_join(app->amiibo_link_guard_thread);
+    furi_thread_free(app->amiibo_link_guard_thread);
+    app->amiibo_link_guard_thread = NULL;
 }
 
 static void ami_tool_scene_amiibo_link_show_text(AmiToolApp* app, const char* message) {
@@ -271,7 +268,6 @@ static bool ami_tool_scene_amiibo_link_prepare(AmiToolApp* app) {
     memcpy(app->tag_pack, blank_pack, sizeof(app->tag_pack));
     app->tag_pack_valid = true;
 
-    ami_tool_scene_amiibo_link_reset_config_tracking(app);
     ami_tool_scene_amiibo_link_capture_completion_marker(app);
 
     return true;
@@ -293,6 +289,8 @@ static bool ami_tool_scene_amiibo_link_start_session(AmiToolApp* app) {
         app->amiibo_link_waiting_for_completion = false;
         return false;
     }
+
+    ami_tool_scene_amiibo_link_start_guard(app);
 
     app->amiibo_link_active = true;
     app->amiibo_link_waiting_for_completion = true;
@@ -354,7 +352,6 @@ static void ami_tool_scene_amiibo_link_handle_completion(AmiToolApp* app) {
     }
 
     app->amiibo_link_waiting_for_completion = false;
-    ami_tool_scene_amiibo_link_restore_pending_auth0(app);
 
     if(!ami_tool_scene_amiibo_link_regenerate_template(app)) {
         ami_tool_scene_amiibo_link_show_text(
@@ -456,11 +453,6 @@ bool ami_tool_scene_amiibo_link_on_event(void* context, SceneManagerEvent event)
         default:
             break;
         }
-    } else if(event.type == SceneManagerEventTypeTick) {
-        if(app->amiibo_link_active && app->amiibo_link_waiting_for_completion) {
-            ami_tool_scene_amiibo_link_monitor_config(app);
-            return true;
-        }
     } else if(event.type == SceneManagerEventTypeBack) {
         if(app->write_in_progress) {
             if(app->write_waiting_for_tag) {
@@ -473,7 +465,6 @@ bool ami_tool_scene_amiibo_link_on_event(void* context, SceneManagerEvent event)
             if(app->amiibo_link_active) {
                 app->amiibo_link_active = false;
                 app->amiibo_link_waiting_for_completion = false;
-                ami_tool_scene_amiibo_link_restore_pending_auth0(app);
                 return false;
             }
             ami_tool_info_show_actions_menu(app);
@@ -495,7 +486,6 @@ bool ami_tool_scene_amiibo_link_on_event(void* context, SceneManagerEvent event)
         }
         app->amiibo_link_active = false;
         app->amiibo_link_waiting_for_completion = false;
-        ami_tool_scene_amiibo_link_restore_pending_auth0(app);
         ami_tool_info_stop_emulation(app);
         return false;
     }

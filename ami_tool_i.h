@@ -279,11 +279,8 @@ struct AmiToolApp {
     uint32_t amiibo_link_last_hash;
     uint32_t amiibo_link_last_change_tick;
     bool amiibo_link_completion_pending;
-    uint8_t amiibo_link_current_auth0;
-    uint8_t amiibo_link_pending_auth0;
-    bool amiibo_link_auth0_override_active;
-    bool amiibo_link_access_snapshot_valid;
-    uint8_t amiibo_link_access_snapshot[MF_ULTRALIGHT_PAGE_SIZE];
+    FuriThread* amiibo_link_guard_thread;
+    volatile bool amiibo_link_guard_running;
     bool amiibo_link_completion_marker_valid;
     uint8_t amiibo_link_completion_marker[MF_ULTRALIGHT_PAGE_SIZE];
 
@@ -326,6 +323,7 @@ bool ami_tool_compute_password_from_uid(
 void ami_tool_store_uid(AmiToolApp* app, const uint8_t* uid, size_t len);
 void ami_tool_clear_cached_tag(AmiToolApp* app);
 void ami_tool_restore_hidden_pages(AmiToolApp* app);
+void ami_tool_amiibo_link_stop_guard(AmiToolApp* app);
 AmiToolRetailKeyStatus ami_tool_load_retail_key(AmiToolApp* app);
 bool ami_tool_has_retail_key(const AmiToolApp* app);
 bool ami_tool_extract_amiibo_id(

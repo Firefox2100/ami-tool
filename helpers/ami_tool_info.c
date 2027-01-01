@@ -1649,6 +1649,8 @@ void ami_tool_info_stop_emulation(AmiToolApp* app) {
     if(!app) {
         return;
     }
+    /* The guard writes into the listener data, so it has to stop first */
+    ami_tool_amiibo_link_stop_guard(app);
     if(app->emulation_listener) {
         nfc_listener_stop(app->emulation_listener);
         nfc_listener_free(app->emulation_listener);
