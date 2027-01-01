@@ -332,8 +332,18 @@ bool ami_tool_extract_amiibo_id(
     size_t buffer_size);
 bool ami_tool_pins_normalize_id(const char* input, char* output, size_t output_size);
 bool ami_tool_pins_is_pinned(AmiToolApp* app, const char* id_hex);
-AmiToolPinResult ami_tool_pins_toggle(AmiToolApp* app, const char* id_hex);
+AmiToolPinResult
+    ami_tool_pins_toggle(AmiToolApp* app, const char* id_hex, FuriString* removed_path);
+bool ami_tool_pins_set_favorite_path(AmiToolApp* app, const char* id_hex, const char* path);
+bool ami_tool_pins_build_favorite_path(
+    AmiToolApp* app,
+    const char* id_hex,
+    const char* name,
+    FuriString* out_path);
+bool ami_tool_pins_delete_pinned_file(AmiToolApp* app, const char* path);
 bool ami_tool_pins_load(AmiToolApp* app, FuriString** ids, size_t max_ids, size_t* out_count);
+bool ami_tool_pins_add_favorite(AmiToolApp* app, const char* path);
+bool ami_tool_pins_remove_favorites(AmiToolApp* app, const char* id_hex, const char* path);
 const char* ami_tool_write_status_to_string(AmiToolWriteStatus status);
 AmiToolWriteStatus ami_tool_write_custom_sequence(
     AmiToolApp* app,
