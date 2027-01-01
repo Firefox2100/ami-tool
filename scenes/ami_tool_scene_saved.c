@@ -11,10 +11,7 @@ static void ami_tool_scene_saved_submenu_callback(void* context, uint32_t index)
 
 static void ami_tool_scene_saved_show_message(AmiToolApp* app, const char* message) {
     furi_assert(app);
-    furi_string_set(app->text_box_store, message);
-    text_box_reset(app->text_box);
-    text_box_set_text(app->text_box, furi_string_get_cstr(app->text_box_store));
-    view_dispatcher_switch_to_view(app->view_dispatcher, AmiToolViewTextBox);
+    ami_tool_ui_message(app, "Saved", message);
     app->saved_info_visible = false;
 }
 
@@ -80,7 +77,7 @@ static void ami_tool_scene_saved_show_menu(AmiToolApp* app) {
 
     if(!index || index->count == 0) {
         ami_tool_scene_saved_show_message(
-            app, "No saved Amiibo files found.\nUse Save to Storage first.");
+            app, "Nothing saved yet\nUse Save to Storage on an Amiibo first.");
         return;
     }
 
@@ -112,13 +109,16 @@ static void ami_tool_scene_saved_show_menu(AmiToolApp* app) {
         ami_tool_scene_saved_names_callback,
         &context);
 
-    submenu_reset(app->submenu);
-    FuriString* label = furi_string_alloc_printf(
-        "Saved Amiibo (%u/%u%s)",
+    char tag[24];
+    snprintf(
+        tag,
+        sizeof(tag),
+        "%u/%u%s",
         (unsigned int)(start / page_size + 1),
         (unsigned int)((index->count + page_size - 1) / page_size),
         index->truncated ? "+" : "");
-    submenu_set_header(app->submenu, furi_string_get_cstr(label));
+    ami_tool_ui_menu(app, "Saved", tag);
+    FuriString* label = furi_string_alloc();
 
     if(start > 0) {
         submenu_add_item(
@@ -160,7 +160,7 @@ static void ami_tool_scene_saved_show_menu(AmiToolApp* app) {
 
 /* Rescans the NFC folder and shows the list */
 static void ami_tool_scene_saved_refresh(AmiToolApp* app) {
-    ami_tool_scene_saved_show_message(app, "Loading saved Amiibo...");
+    ami_tool_ui_status(app, "Saved", "Loading...", "Reading your NFC folder", NULL);
     ami_tool_saved_index_free(app->saved_index);
     app->saved_index = ami_tool_saved_index_build(app);
     app->saved_index_stale = false;
@@ -169,8 +169,8 @@ static void ami_tool_scene_saved_refresh(AmiToolApp* app) {
         ami_tool_scene_saved_show_message(
             app,
             storage_dir_exists(app->storage, AMI_TOOL_NFC_FOLDER) ?
-                "Unable to open saved Amiibo folder.\nCheck storage and try again." :
-                "No saved Amiibo folder found.\nUse Save to Storage to create files.");
+                "Cannot open folder\nCheck the SD card and try again." :
+                "Nothing saved yet\nUse Save to Storage on an Amiibo first.");
     } else {
         ami_tool_scene_saved_show_menu(app);
     }
@@ -205,12 +205,13 @@ static void ami_tool_scene_saved_show_confirm(AmiToolApp* app) {
 
     furi_string_printf(
         app->text_box_store,
-        "Delete this file?\n%s",
+        "%s",
         app->saved_index->entries[app->saved_selected].file);
 
     widget_reset(app->info_widget);
+    ami_tool_ui_info(app, "Delete this file?", NULL);
     widget_add_text_scroll_element(
-        app->info_widget, 2, 0, 124, 50, furi_string_get_cstr(app->text_box_store));
+        app->info_widget, 2, 14, 124, 37, furi_string_get_cstr(app->text_box_store));
     widget_add_button_element(
         app->info_widget,
         GuiButtonTypeLeft,
@@ -236,7 +237,7 @@ static void ami_tool_scene_saved_delete(AmiToolApp* app) {
     if(deleted) {
         ami_tool_scene_saved_show_menu(app);
     } else {
-        ami_tool_info_show_action_message(app, "Unable to delete the file.\nCheck storage access.");
+        ami_tool_info_show_action_message(app, "Delete failed\nCheck the SD card and try again.");
     }
 }
 

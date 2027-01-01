@@ -1,4 +1,5 @@
 #include "ami_tool_i.h"
+#include "helpers/ami_tool_screen.h"
 #include <notification/notification.h>
 #include <stdio.h>
 #include <string.h>
@@ -47,6 +48,7 @@ static bool ami_tool_retail_key_has_valid_structure(const uint8_t* key, size_t k
 
 /* Forward declarations of callbacks */
 static bool ami_tool_custom_event_callback(void* context, uint32_t event);
+static void ami_tool_screen_ok_callback(uint32_t event, void* context);
 static bool ami_tool_back_event_callback(void* context);
 static void ami_tool_tick_event_callback(void* context);
 
@@ -88,15 +90,16 @@ AmiToolApp* ami_tool_alloc(void) {
     app->generate_selected_index = 0;
     app->generate_list_source = AmiToolGenerateListSourceGame;
 
-    /* TextBox (simple placeholder screens) */
-    app->text_box = text_box_alloc();
-    text_box_set_focus(app->text_box, TextBoxFocusStart);
     app->text_box_store = furi_string_alloc();
-    view_dispatcher_add_view(
-        app->view_dispatcher, AmiToolViewTextBox, text_box_get_view(app->text_box));
+    app->screen = ami_tool_screen_alloc(ami_tool_screen_ok_callback, app);
+    view_dispatcher_add_view(app->view_dispatcher, AmiToolViewStatus, app->screen);
     app->info_widget = widget_alloc();
+    app->info_stack = view_stack_alloc();
+    app->info_header = ami_tool_header_alloc();
+    view_stack_add_view(app->info_stack, widget_get_view(app->info_widget));
+    view_stack_add_view(app->info_stack, app->info_header);
     view_dispatcher_add_view(
-        app->view_dispatcher, AmiToolViewInfo, widget_get_view(app->info_widget));
+        app->view_dispatcher, AmiToolViewInfo, view_stack_get_view(app->info_stack));
     app->main_menu_error_visible = false;
     app->info_actions_visible = false;
     app->info_action_message_visible = false;
@@ -115,12 +118,8 @@ AmiToolApp* ami_tool_alloc(void) {
     app->storage = furi_record_open(RECORD_STORAGE);
     ami_tool_reset_retail_key(app);
     app->bt = furi_record_open(RECORD_BT);
-    app->bt_serial_profile = NULL;
-    app->bt_connected = false;
-    app->bt_mutex = furi_mutex_alloc(FuriMutexTypeNormal);
-    snprintf(app->bt_display_text, sizeof(app->bt_display_text), "Awaiting connections");
-    app->bt_pending_generate = false;
-    memset(app->bt_pending_generate_id, 0, sizeof(app->bt_pending_generate_id));
+    app->bt_profile = NULL;
+    app->bt_session = NULL;
 
     /* NFC resources */
     app->nfc = nfc_alloc();
@@ -199,7 +198,7 @@ void ami_tool_free(AmiToolApp* app) {
 
     /* Remove views from dispatcher */
     view_dispatcher_remove_view(app->view_dispatcher, AmiToolViewMenu);
-    view_dispatcher_remove_view(app->view_dispatcher, AmiToolViewTextBox);
+    view_dispatcher_remove_view(app->view_dispatcher, AmiToolViewStatus);
     view_dispatcher_remove_view(app->view_dispatcher, AmiToolViewInfo);
 
     /* Free modules */
@@ -208,7 +207,6 @@ void ami_tool_free(AmiToolApp* app) {
     view_stack_free(app->menu_stack);
     view_free(app->menu_keys);
     submenu_free(app->submenu);
-    text_box_free(app->text_box);
     furi_string_free(app->text_box_store);
     widget_free(app->info_widget);
 
@@ -226,6 +224,10 @@ void ami_tool_free(AmiToolApp* app) {
         mf_ultralight_free(app->tag_data);
         app->tag_data = NULL;
     }
+
+    view_free(app->screen);
+    view_stack_free(app->info_stack);
+    view_free(app->info_header);
 
     /* View dispatcher & scene manager */
     view_dispatcher_free(app->view_dispatcher);
@@ -255,11 +257,6 @@ void ami_tool_free(AmiToolApp* app) {
         app->storage = NULL;
     }
 
-    if(app->bt_mutex) {
-        furi_mutex_free(app->bt_mutex);
-        app->bt_mutex = NULL;
-    }
-
     if(app->bt) {
         furi_record_close(RECORD_BT);
         app->bt = NULL;
@@ -278,7 +275,19 @@ void ami_tool_free(AmiToolApp* app) {
 static bool ami_tool_custom_event_callback(void* context, uint32_t event) {
     furi_assert(context);
     AmiToolApp* app = context;
+    /* OK on a message does what Back does */
+    if(event == AmiToolEventScreenOk) {
+        if(!scene_manager_handle_back_event(app->scene_manager)) {
+            view_dispatcher_stop(app->view_dispatcher);
+        }
+        return true;
+    }
     return scene_manager_handle_custom_event(app->scene_manager, event);
+}
+
+static void ami_tool_screen_ok_callback(uint32_t event, void* context) {
+    AmiToolApp* app = context;
+    view_dispatcher_send_custom_event(app->view_dispatcher, event);
 }
 
 /* Back button -> SceneManager (and scenes decide what to do) */
@@ -293,6 +302,9 @@ static void ami_tool_tick_event_callback(void* context) {
     furi_assert(context);
     AmiToolApp* app = context;
     ami_tool_emulation_monitor_tick(app);
+    if(app->write_in_progress && !app->write_cancel_requested && app->write_pages_done) {
+        ami_tool_screen_set_progress(app->screen, app->write_pages_done, AMI_TOOL_WRITE_PAGES);
+    }
     scene_manager_handle_tick_event(app->scene_manager);
 }
 
@@ -307,6 +319,12 @@ int32_t ami_tool_app(void* p) {
 
     /* Main loop; returns when scene_manager_stop() called */
     view_dispatcher_run(app->view_dispatcher);
+
+    /*
+     * The loader can close the app without going through Back. Let the current scene
+     * shut down, or BLE and NFC keep calling into code that has been unloaded.
+     */
+    scene_manager_stop(app->scene_manager);
 
     ami_tool_free(app);
 

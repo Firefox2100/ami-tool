@@ -11,6 +11,7 @@
 #include <nfc/protocols/mf_ultralight/mf_ultralight_listener.h>
 #include <nfc/nfc_device.h>
 #include <furi_hal_nfc.h>
+#include "ami_tool_screen.h"
 
 #define AMI_TOOL_INFO_READ_BUFFER 96
 #define AMI_TOOL_WRITE_THREAD_STACK_SIZE 2048
@@ -512,10 +513,11 @@ static bool ami_tool_usage_parse_entries(AmiToolApp* app, const char* entry_line
 static void ami_tool_info_show_usage_page(AmiToolApp* app) {
     furi_assert(app);
     widget_reset(app->info_widget);
+    ami_tool_ui_info(app, "Usage", NULL);
 
     if(!app->usage_entries || app->usage_page_count == 0) {
         widget_add_text_scroll_element(
-            app->info_widget, 2, 0, 124, 60, "No usage data available for this Amiibo.");
+            app->info_widget, 2, 14, 124, 50, "No usage data available for this Amiibo.");
         view_dispatcher_switch_to_view(app->view_dispatcher, AmiToolViewInfo);
         app->usage_info_visible = true;
         app->info_actions_visible = false;
@@ -530,7 +532,14 @@ static void ami_tool_info_show_usage_page(AmiToolApp* app) {
 
     AmiToolUsageEntry* entry = &app->usage_entries[app->usage_page_index];
     furi_string_reset(app->text_box_store);
-    furi_string_cat_printf(app->text_box_store, "\x1b#Usage Info %u/%u\n\n", (unsigned)(app->usage_page_index + 1), (unsigned)app->usage_page_count);
+    char tag[24];
+    snprintf(
+        tag,
+        sizeof(tag),
+        "%u/%u",
+        (unsigned)(app->usage_page_index + 1),
+        (unsigned)app->usage_page_count);
+    ami_tool_ui_info(app, "Usage", tag);
     furi_string_cat_printf(app->text_box_store, "Game: %s\n", entry->game);
     if(entry->has_usage && entry->usage && entry->usage[0] != '\0') {
         furi_string_cat(app->text_box_store, "Usage: ");
@@ -541,7 +550,7 @@ static void ami_tool_info_show_usage_page(AmiToolApp* app) {
         app->text_box_store, "Writable: %s\n", entry->writable ? "Yes" : "No");
 
     widget_add_text_scroll_element(
-        app->info_widget, 2, 0, 124, 60, furi_string_get_cstr(app->text_box_store));
+        app->info_widget, 2, 14, 124, 32, furi_string_get_cstr(app->text_box_store));
 
     if(app->usage_page_index > 0) {
         widget_add_button_element(
@@ -699,7 +708,7 @@ static void ami_tool_info_format_entry(
     const char* type = (field_count > 4 && fields[4]) ? fields[4] : "Unknown";
     const char* releases = (field_count > 5 && fields[5]) ? fields[5] : "N/A";
 
-    furi_string_cat_printf(app->text_box_store, "\x1b#%s\n\n", name);
+    furi_string_cat_printf(app->text_box_store, "\x1b#%s\n", name);
     ami_tool_info_append_uid(app, app->text_box_store);
     if(id_hex && id_hex[0] != '\0') {
         ami_tool_info_append_field(app->text_box_store, "ID", id_hex);
@@ -754,10 +763,7 @@ bool ami_tool_info_get_name_for_id(AmiToolApp* app, const char* id_hex, FuriStri
 }
 
 static void ami_tool_info_show_text_info(AmiToolApp* app, const char* message) {
-    furi_string_set(app->text_box_store, message);
-    text_box_reset(app->text_box);
-    text_box_set_text(app->text_box, furi_string_get_cstr(app->text_box_store));
-    view_dispatcher_switch_to_view(app->view_dispatcher, AmiToolViewTextBox);
+    ami_tool_ui_message(app, "Amiibo", message);
     app->usage_info_visible = false;
 }
 
@@ -772,9 +778,10 @@ static void ami_tool_info_widget_callback(GuiButtonType result, InputType type, 
 static void ami_tool_info_show_widget_text(AmiToolApp* app, const char* text) {
     furi_assert(app);
     widget_reset(app->info_widget);
-    widget_add_text_scroll_element(app->info_widget, 2, 0, 124, 60, text);
+    ami_tool_ui_info(app, "Amiibo", NULL);
+    widget_add_text_scroll_element(app->info_widget, 2, 14, 124, 31, text);
     widget_add_button_element(
-        app->info_widget, GuiButtonTypeCenter, "OK", ami_tool_info_widget_callback, app);
+        app->info_widget, GuiButtonTypeCenter, "Actions", ami_tool_info_widget_callback, app);
     view_dispatcher_switch_to_view(app->view_dispatcher, AmiToolViewInfo);
     app->usage_info_visible = false;
 }
@@ -803,7 +810,7 @@ void ami_tool_info_show_page(AmiToolApp* app, const char* id_hex, bool from_read
     if(!app->tag_data || !app->tag_data_valid) {
         ami_tool_info_show_text_info(
             app,
-            "No Amiibo dump available.\nRead a tag or generate one, then try again.");
+            "Nothing loaded\nRead a tag or generate an Amiibo first.");
         return;
     }
 
@@ -863,7 +870,7 @@ bool ami_tool_info_show_usage(AmiToolApp* app) {
 
     if(!app->info_last_has_id || app->info_last_id[0] == '\0') {
         ami_tool_info_show_action_message(
-            app, "Usage data requires a valid Amiibo ID.\nRead or generate one first.");
+            app, "No Amiibo ID\nRead or generate an Amiibo first.");
         return false;
     }
 
@@ -890,13 +897,13 @@ bool ami_tool_info_show_usage(AmiToolApp* app) {
     if(!success) {
         if(asset_error) {
             ami_tool_info_show_action_message(
-                app, "Unable to open amiibo_usage.dat.\nInstall or update the assets.");
+                app, "Assets missing\nInstall or update amiibo_usage.dat.");
         } else if(!found) {
             ami_tool_info_show_action_message(
-                app, "No usage info is available for this Amiibo.");
+                app, "No usage info\nNothing is listed for this Amiibo.");
         } else {
             ami_tool_info_show_action_message(
-                app, "Usage data is invalid.\nInstall or update the assets.");
+                app, "Bad usage data\nInstall or update the assets.");
         }
     }
 
@@ -1223,12 +1230,13 @@ bool ami_tool_info_write_to_tag(AmiToolApp* app) {
 
     ami_tool_info_stop_emulation(app);
 
-    furi_string_set(
-        app->text_box_store,
-        "Write Amiibo\n\nPlace an NTAG215 tag on the back of the Flipper.\nPress Back to cancel.");
-    text_box_reset(app->text_box);
-    text_box_set_text(app->text_box, furi_string_get_cstr(app->text_box_store));
-    view_dispatcher_switch_to_view(app->view_dispatcher, AmiToolViewTextBox);
+    app->write_pages_done = 0;
+    ami_tool_ui_status(
+        app,
+        "Write to Tag",
+        "Place the tag",
+        "Hold a blank NTAG215 to the back of the Flipper",
+        "Back: cancel");
 
     app->info_actions_visible = false;
     app->info_action_message_visible = false;
@@ -1324,7 +1332,7 @@ bool ami_tool_info_save_to_storage(AmiToolApp* app) {
             file_name = saved_path;
         }
         char message[128];
-        snprintf(message, sizeof(message), "Saved Amiibo as\n%s", file_name);
+        snprintf(message, sizeof(message), "Saved\n%s", file_name);
         ami_tool_info_show_action_message(app, message);
     }
 
@@ -1364,13 +1372,13 @@ void ami_tool_info_toggle_pin(AmiToolApp* app) {
             snprintf(
                 message,
                 sizeof(message),
-                "Pinned %s.\nFind it in Archive > Favorites\nor Generate > Pinned Amiibo.",
+                "Pinned\n%s is in Archive Favorites and Pinned Amiibo.",
                 furi_string_get_cstr(name));
         } else {
             snprintf(
                 message,
                 sizeof(message),
-                "Pinned %s, but could not\nadd it to Archive Favorites.\nCheck storage access.",
+                "Partly pinned\n%s is not in Archive Favorites. Check the SD card.",
                 furi_string_get_cstr(name));
         }
         furi_string_free(name);
@@ -1382,12 +1390,12 @@ void ami_tool_info_toggle_pin(AmiToolApp* app) {
                        ami_tool_pins_delete_pinned_file(app, removed);
         if(cleaned) {
             snprintf(
-                message, sizeof(message), "Removed from Pinned Amiibo\nand Archive Favorites.");
+                message, sizeof(message), "Unpinned\nRemoved from Pinned Amiibo and Favorites.");
         } else {
             snprintf(
                 message,
                 sizeof(message),
-                "Unpinned, but could not\nupdate Archive Favorites.\nCheck storage access.");
+                "Partly unpinned\nFavorites not updated. Check the SD card.");
         }
         break;
     }
@@ -1395,15 +1403,15 @@ void ami_tool_info_toggle_pin(AmiToolApp* app) {
         snprintf(
             message,
             sizeof(message),
-            "Pinned list is full (%u).\nUnpin one first.",
+            "Pinned list full\nThe limit is %u. Unpin one first.",
             (unsigned int)AMI_TOOL_PINS_MAX);
         break;
     case AmiToolPinResultInvalidId:
-        snprintf(message, sizeof(message), "No Amiibo ID available to pin.");
+        snprintf(message, sizeof(message), "Cannot pin\nThis tag has no Amiibo ID.");
         break;
     case AmiToolPinResultError:
     default:
-        snprintf(message, sizeof(message), "Unable to update pinned list.\nCheck storage access.");
+        snprintf(message, sizeof(message), "Pin failed\nCheck the SD card.");
         break;
     }
 
@@ -1444,8 +1452,7 @@ static void ami_tool_info_actions_submenu_callback(void* context, uint32_t index
 
 void ami_tool_info_show_actions_menu(AmiToolApp* app) {
     furi_assert(app);
-    submenu_reset(app->submenu);
-    submenu_set_header(app->submenu, "Amiibo Actions");
+    ami_tool_ui_menu(app, "Actions", NULL);
     submenu_add_item(
         app->submenu,
         "Emulate",
@@ -1504,16 +1511,10 @@ void ami_tool_info_show_actions_menu(AmiToolApp* app) {
 
 void ami_tool_info_show_action_message(AmiToolApp* app, const char* message) {
     furi_assert(app);
-    furi_string_reset(app->text_box_store);
-    if(message && message[0] != '\0') {
-        furi_string_cat(app->text_box_store, message);
-    } else {
-        furi_string_cat(app->text_box_store, "This action is not available yet.");
-    }
-    furi_string_cat(app->text_box_store, "\n\nPress Back to return.");
-    text_box_reset(app->text_box);
-    text_box_set_text(app->text_box, furi_string_get_cstr(app->text_box_store));
-    view_dispatcher_switch_to_view(app->view_dispatcher, AmiToolViewTextBox);
+    ami_tool_ui_message(
+        app,
+        "Amiibo",
+        (message && message[0] != '\0') ? message : "Not available\nThis action is not ready yet.");
     app->info_action_message_visible = true;
     app->info_actions_visible = false;
     app->info_emulation_active = false;
@@ -1571,6 +1572,32 @@ static NfcCommand amiibo_emulation_cb(NfcGenericEvent event, void* context) {
     return NfcCommandContinue; // keep the listener alive
 }
 
+/* Shows what is being emulated, as "Name" over "Series" */
+void ami_tool_info_show_emulating(AmiToolApp* app) {
+    char id_hex[17] = {0};
+    FuriString* name = furi_string_alloc();
+    if(ami_tool_extract_amiibo_id(app->tag_data, id_hex, sizeof(id_hex)) &&
+       (!ami_tool_info_get_name_for_id(app, id_hex, name) || furi_string_empty(name))) {
+        furi_string_set(name, id_hex);
+    }
+
+    const char* series = NULL;
+    size_t separator = furi_string_search_str(name, " - ");
+    if(separator != FURI_STRING_FAILURE) {
+        series = furi_string_get_cstr(name) + separator + 3;
+    }
+    char heading[40];
+    snprintf(
+        heading,
+        sizeof(heading),
+        "%.*s",
+        (int)(series ? separator : furi_string_size(name)),
+        furi_string_get_cstr(name));
+
+    ami_tool_ui_status(app, "Emulating", heading, series, "Hold back to the reader");
+    furi_string_free(name);
+}
+
 bool ami_tool_info_start_emulation(AmiToolApp* app) {
     furi_assert(app);
     if(!app->tag_data || !app->tag_data_valid || !app->nfc) {
@@ -1603,12 +1630,7 @@ bool ami_tool_info_start_emulation(AmiToolApp* app) {
     ami_tool_emulation_monitor_reset(app);
     nfc_listener_start(app->emulation_listener, amiibo_emulation_cb, app);
 
-    furi_string_set(
-        app->text_box_store,
-        "Emulating Amiibo...\n\nPlace the back of the Flipper near the reader.\nPress Back to stop.");
-    text_box_reset(app->text_box);
-    text_box_set_text(app->text_box, furi_string_get_cstr(app->text_box_store));
-    view_dispatcher_switch_to_view(app->view_dispatcher, AmiToolViewTextBox);
+    ami_tool_info_show_emulating(app);
 
     app->tag_password = password;
     app->tag_password_valid = true;
@@ -1648,18 +1670,14 @@ void ami_tool_info_handle_write_event(AmiToolApp* app, AmiToolCustomEvent event)
     switch(event) {
     case AmiToolEventInfoWriteStarted:
         app->write_waiting_for_tag = false;
-        furi_string_set(app->text_box_store, "Writing Amiibo...\nDo not remove the tag.");
-        text_box_reset(app->text_box);
-        text_box_set_text(app->text_box, furi_string_get_cstr(app->text_box_store));
-        view_dispatcher_switch_to_view(app->view_dispatcher, AmiToolViewTextBox);
+        ami_tool_ui_status(app, "Write to Tag", "Writing...", "Keep the tag still", NULL);
         break;
     case AmiToolEventInfoWriteSuccess: {
         ami_tool_notify(app, true);
         app->write_in_progress = false;
         app->write_waiting_for_tag = false;
         app->write_cancel_requested = false;
-        const char* id_arg = app->info_last_has_id ? app->info_last_id : NULL;
-        ami_tool_info_show_page(app, id_arg, app->info_last_from_read);
+        ami_tool_info_show_action_message(app, "Tag written\nYou can remove it now.");
         break;
     }
     case AmiToolEventInfoWriteFailed:
@@ -1669,11 +1687,15 @@ void ami_tool_info_handle_write_event(AmiToolApp* app, AmiToolCustomEvent event)
         app->write_in_progress = false;
         app->write_waiting_for_tag = false;
         app->write_cancel_requested = false;
-        const char* message = app->write_result_message[0] != '\0'
-                                  ? app->write_result_message
-                                  : ((event == AmiToolEventInfoWriteCancelled) ? "Write cancelled."
-                                                                               : "Unable to write tag.");
-        ami_tool_info_show_action_message(app, message);
+        if(event == AmiToolEventInfoWriteCancelled) {
+            ami_tool_info_show_action_message(app, "Write cancelled\nNothing was changed.");
+        } else {
+            furi_string_printf(
+                app->text_box_store,
+                "Write failed\n%s",
+                app->write_result_message[0] ? app->write_result_message : "Unable to write tag.");
+            ami_tool_info_show_action_message(app, furi_string_get_cstr(app->text_box_store));
+        }
         break;
     }
     default:
@@ -1688,10 +1710,7 @@ bool ami_tool_info_request_write_cancel(AmiToolApp* app) {
     }
 
     app->write_cancel_requested = true;
-    furi_string_set(app->text_box_store, "Cancelling write...\nPlease wait.");
-    text_box_reset(app->text_box);
-    text_box_set_text(app->text_box, furi_string_get_cstr(app->text_box_store));
-    view_dispatcher_switch_to_view(app->view_dispatcher, AmiToolViewTextBox);
+    ami_tool_ui_status(app, "Write to Tag", "Cancelling...", "Please wait", NULL);
     furi_hal_nfc_abort();
     return true;
 }
@@ -1749,6 +1768,43 @@ static bool ami_tool_info_parse_uuid(const char* hex, uint8_t* out, size_t out_l
         }
         out[i] = (uint8_t)((hi << 4) | lo);
     }
+    return true;
+}
+
+/* Records the UID, password and PACK of a complete dump and marks it usable */
+static void ami_tool_info_finalize_dump(AmiToolApp* app) {
+    uint8_t uid[7];
+    memcpy(uid, app->tag_data->page[0].data, 3);
+    memcpy(uid + 3, app->tag_data->page[1].data, 4);
+    ami_tool_store_uid(app, uid, sizeof(uid));
+    if(ami_tool_compute_password_from_uid(uid, sizeof(uid), &app->tag_password)) {
+        app->tag_password_valid = true;
+    } else {
+        app->tag_password_valid = false;
+        memset(&app->tag_password, 0, sizeof(app->tag_password));
+    }
+    static const uint8_t default_pack[4] = {0x80, 0x80, 0x00, 0x00};
+    memcpy(app->tag_pack, default_pack, sizeof(default_pack));
+    app->tag_pack_valid = true;
+
+    app->tag_data_valid = true;
+}
+
+/* Takes over a raw NTAG215 dump received from another device */
+bool ami_tool_info_load_dump(AmiToolApp* app, const uint8_t* dump, size_t size) {
+    const size_t pages = 135;
+    if(!app || !app->tag_data || !dump || size > pages * MF_ULTRALIGHT_PAGE_SIZE) {
+        return false;
+    }
+
+    ami_tool_clear_cached_tag(app);
+    app->tag_data->type = MfUltralightTypeNTAG215;
+    app->tag_data->pages_total = pages;
+    app->tag_data->pages_read = pages;
+    memcpy((uint8_t*)app->tag_data->page, dump, size);
+    amiibo_configure_rf_interface(app->tag_data);
+
+    ami_tool_info_finalize_dump(app);
     return true;
 }
 
@@ -1816,21 +1872,7 @@ bool ami_tool_info_build_dump(
         return false;
     }
 
-    uint8_t uid[7];
-    memcpy(uid, app->tag_data->page[0].data, 3);
-    memcpy(uid + 3, app->tag_data->page[1].data, 4);
-    ami_tool_store_uid(app, uid, sizeof(uid));
-    if(ami_tool_compute_password_from_uid(uid, sizeof(uid), &app->tag_password)) {
-        app->tag_password_valid = true;
-    } else {
-        app->tag_password_valid = false;
-        memset(&app->tag_password, 0, sizeof(app->tag_password));
-    }
-    static const uint8_t default_pack[4] = {0x80, 0x80, 0x00, 0x00};
-    memcpy(app->tag_pack, default_pack, sizeof(default_pack));
-    app->tag_pack_valid = true;
-
-    app->tag_data_valid = true;
+    ami_tool_info_finalize_dump(app);
     return true;
 }
 
@@ -1849,7 +1891,7 @@ bool ami_tool_info_handle_action_event(AmiToolApp* app, uint32_t event) {
     case AmiToolEventInfoActionEmulate:
         if(!ami_tool_info_start_emulation(app)) {
             ami_tool_info_show_action_message(
-                app, "Unable to start emulation.\nNo Amiibo data is loaded.");
+                app, "Emulation failed\nNo Amiibo data is loaded.");
         }
         return true;
     case AmiToolEventInfoActionUsage:
@@ -1858,20 +1900,20 @@ bool ami_tool_info_handle_action_event(AmiToolApp* app, uint32_t event) {
     case AmiToolEventInfoActionChangeUid:
         if(!ami_tool_info_change_uid(app)) {
             ami_tool_info_show_action_message(
-                app, "Unable to change UID.\nInstall key_retail.bin and try again.");
+                app, "UID not changed\nInstall key_retail.bin and try again.");
         }
         return true;
     case AmiToolEventInfoActionWriteTag:
         if(!ami_tool_info_write_to_tag(app)) {
             ami_tool_info_show_action_message(
                 app,
-                "Unable to write tag.\nUse a blank NTAG215 and make\nsure key_retail.bin is installed.");
+                "Cannot write\nUse a blank NTAG215 and install key_retail.bin.");
         }
         return true;
     case AmiToolEventInfoActionSaveToStorage:
         if(!ami_tool_info_save_to_storage(app)) {
             ami_tool_info_show_action_message(
-                app, "Unable to save Amiibo.\nCheck storage access.");
+                app, "Save failed\nCheck the SD card.");
         }
         return true;
     case AmiToolEventInfoActionTogglePin:

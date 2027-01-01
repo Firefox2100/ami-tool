@@ -56,6 +56,7 @@ static bool ami_tool_write_page_or_fail(
         return false;
     }
 
+    ctx->app->write_pages_done++;
     return true;
 }
 

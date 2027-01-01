@@ -12,12 +12,7 @@ typedef enum {
 
 static void ami_tool_scene_main_menu_show_error(AmiToolApp* app, const char* message) {
     furi_assert(app);
-    if(!message) {
-        message = "Unknown error";
-    }
-    text_box_reset(app->text_box);
-    text_box_set_text(app->text_box, message);
-    view_dispatcher_switch_to_view(app->view_dispatcher, AmiToolViewTextBox);
+    ami_tool_ui_message(app, "AmiTool", message ? message : "Unknown error");
     app->main_menu_error_visible = true;
 }
 
@@ -33,16 +28,16 @@ static bool ami_tool_scene_main_menu_require_key(AmiToolApp* app) {
     case AmiToolRetailKeyStatusOk:
         return true;
     case AmiToolRetailKeyStatusNotFound:
-        ami_tool_scene_main_menu_show_error(app, "key_retail.bin file does not exist");
+        ami_tool_scene_main_menu_show_error(app, "Key file missing\nCopy key_retail.bin into the apps_data/ami_tool folder");
         break;
     case AmiToolRetailKeyStatusInvalidSize:
-        ami_tool_scene_main_menu_show_error(app, "key_retail.bin file data error");
+        ami_tool_scene_main_menu_show_error(app, "Bad key file\nkey_retail.bin has the wrong size");
         break;
     case AmiToolRetailKeyStatusInvalidFormat:
-        ami_tool_scene_main_menu_show_error(app, "key_retail.bin\nfile format error");
+        ami_tool_scene_main_menu_show_error(app, "Bad key file\nkey_retail.bin is not a retail key");
         break;
     default:
-        ami_tool_scene_main_menu_show_error(app, "key_retail.bin file read error");
+        ami_tool_scene_main_menu_show_error(app, "Key file unreadable\nCheck key_retail.bin and the SD card");
         break;
     }
     return false;
@@ -50,6 +45,7 @@ static bool ami_tool_scene_main_menu_require_key(AmiToolApp* app) {
 
 static void ami_tool_scene_main_menu_submenu_callback(void* context, uint32_t index) {
     AmiToolApp* app = context;
+    app->main_menu_selected = index;
 
     switch(index) {
     case AmiToolMainMenuIndexRead:
@@ -79,7 +75,7 @@ void ami_tool_scene_main_menu_on_enter(void* context) {
     AmiToolApp* app = context;
 
     app->main_menu_error_visible = false;
-    submenu_reset(app->submenu);
+    ami_tool_ui_menu(app, "AmiTool", NULL);
 
     submenu_add_item(
         app->submenu,
@@ -111,7 +107,7 @@ void ami_tool_scene_main_menu_on_enter(void* context) {
 
     submenu_add_item(
         app->submenu,
-        "Bluetooth Connection",
+        "Bluetooth",
         AmiToolMainMenuIndexBluetooth,
         ami_tool_scene_main_menu_submenu_callback,
         app);
@@ -123,6 +119,7 @@ void ami_tool_scene_main_menu_on_enter(void* context) {
         ami_tool_scene_main_menu_submenu_callback,
         app);
 
+    submenu_set_selected_item(app->submenu, app->main_menu_selected);
     view_dispatcher_switch_to_view(app->view_dispatcher, AmiToolViewMenu);
 }
 

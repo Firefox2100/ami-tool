@@ -1,4 +1,7 @@
 #include "ami_tool_i.h"
+#include "ami_tool_screen.h"
+
+#include <string.h>
 #include <notification/notification_messages.h>
 
 /* A reader left on the tag authenticates over and over; report it once */
@@ -92,8 +95,41 @@ static bool ami_tool_menu_keys_input(InputEvent* event, void* context) {
 }
 
 View* ami_tool_menu_keys_alloc(AmiToolApp* app) {
-    View* view = view_alloc();
+    View* view = ami_tool_header_alloc();
     view_set_context(view, app);
     view_set_input_callback(view, ami_tool_menu_keys_input);
     return view;
+}
+
+/* Starts a new menu; add the items, then switch to AmiToolViewMenu */
+void ami_tool_ui_menu(AmiToolApp* app, const char* title, const char* tag) {
+    submenu_reset(app->submenu);
+    /* Reserves the room that the header is drawn over */
+    submenu_set_header(app->submenu, " ");
+    ami_tool_header_set(app->menu_keys, title, tag);
+}
+
+/* Titles the widget page; its content starts below the header */
+void ami_tool_ui_info(AmiToolApp* app, const char* title, const char* tag) {
+    ami_tool_header_set(app->info_header, title, tag);
+}
+
+void ami_tool_ui_status(
+    AmiToolApp* app,
+    const char* title,
+    const char* heading,
+    const char* body,
+    const char* hint) {
+    ami_tool_screen_show(app->screen, title, heading, body, hint);
+    view_dispatcher_switch_to_view(app->view_dispatcher, AmiToolViewStatus);
+}
+
+void ami_tool_ui_message(AmiToolApp* app, const char* title, const char* message) {
+    char heading[40] = {0};
+    const char* body = strchr(message, '\n');
+    size_t length = body ? (size_t)(body - message) : strlen(message);
+    memcpy(heading, message, MIN(length, sizeof(heading) - 1));
+
+    ami_tool_ui_status(app, title, heading, body ? body + 1 : NULL, NULL);
+    ami_tool_screen_set_ok(app->screen, AmiToolEventScreenOk);
 }

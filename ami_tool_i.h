@@ -7,7 +7,6 @@
 #include <gui/gui.h>
 #include <gui/view_dispatcher.h>
 #include <gui/modules/submenu.h>
-#include <gui/modules/text_box.h>
 #include <gui/modules/widget.h>
 #include <gui/modules/text_input.h>
 #include <gui/view_stack.h>
@@ -22,6 +21,8 @@
 #include <furi_hal_random.h>
 #include <bt/bt_service/bt.h>
 
+/* Pages written to a tag: 4 to 129, then the seven configuration pages */
+#define AMI_TOOL_WRITE_PAGES (133U)
 #define AMI_TOOL_RETAIL_KEY_SIZE (160U)
 #define AMI_TOOL_RETAIL_KEY_FILENAME "key_retail.bin"
 #define AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS (32U)
@@ -111,9 +112,9 @@ typedef struct {
 /* View IDs for ViewDispatcher */
 typedef enum {
     AmiToolViewMenu,
-    AmiToolViewTextBox,
     AmiToolViewInfo,
     AmiToolViewTextInput,
+    AmiToolViewStatus,
 } AmiToolView;
 
 /* Scene IDs */
@@ -185,8 +186,9 @@ typedef enum {
     AmiToolEventUsageNextPage,
     AmiToolEventAmiiboLinkWriteComplete,
     AmiToolEventBluetoothUpdate,
-    AmiToolEventBluetoothGenerate,
-    AmiToolEventBluetoothUidQuery,
+    AmiToolEventBluetoothData,
+    AmiToolEventScreenOk,
+    AmiToolEventReadRetry,
     AmiToolEventInfoActionTogglePin,
     AmiToolEventPageLeft,
     AmiToolEventPageRight,
@@ -242,7 +244,13 @@ struct AmiToolApp {
 
     Submenu* submenu;
     ViewStack* menu_stack; /* The submenu with the page keys on top */
-    View* menu_keys;
+    View* menu_keys; /* Also draws the header over menus */
+    View* info_header;
+    ViewStack* info_stack;
+    View* screen; /* Status screen, shared by every scene */
+    volatile uint16_t write_pages_done;
+    uint8_t main_menu_selected;
+    uint8_t generate_root_selected;
     NotificationApp* notifications;
     /* What has happened to the emulated tag, for feedback */
     volatile uint32_t emulation_auth_count; /* Written by the NFC thread */
@@ -259,7 +267,6 @@ struct AmiToolApp {
     size_t generate_selected_index;
     AmiToolGenerateListSource generate_list_source;
 
-    TextBox* text_box;
     FuriString* text_box_store;
     Widget* info_widget;
     bool main_menu_error_visible;
@@ -326,12 +333,8 @@ struct AmiToolApp {
     uint8_t amiibo_link_completion_marker[MF_ULTRALIGHT_PAGE_SIZE];
 
     Bt* bt;
-    FuriHalBleProfileBase* bt_serial_profile;
-    bool bt_connected;
-    FuriMutex* bt_mutex;
-    char bt_display_text[256];
-    bool bt_pending_generate;
-    char bt_pending_generate_id[17];
+    FuriHalBleProfileBase* bt_profile;
+    struct AmiToolBtSession* bt_session; /* only while the Bluetooth scene is open */
 };
 
 /* Scene handlers table */
@@ -346,6 +349,17 @@ void ami_tool_blink(AmiToolApp* app, bool success);
 void ami_tool_emulation_monitor_reset(AmiToolApp* app);
 void ami_tool_emulation_monitor_tick(AmiToolApp* app);
 View* ami_tool_menu_keys_alloc(AmiToolApp* app);
+void ami_tool_ui_menu(AmiToolApp* app, const char* title, const char* tag);
+void ami_tool_ui_info(AmiToolApp* app, const char* title, const char* tag);
+void ami_tool_ui_status(
+    AmiToolApp* app,
+    const char* title,
+    const char* heading,
+    const char* body,
+    const char* hint);
+/* "Heading\nDetails", dismissed with OK or Back */
+void ami_tool_ui_message(AmiToolApp* app, const char* title, const char* message);
+void ami_tool_info_show_emulating(AmiToolApp* app);
 bool ami_tool_iterate_lines(
     Storage* storage,
     const char* path,
@@ -373,6 +387,7 @@ void ami_tool_info_handle_write_event(AmiToolApp* app, AmiToolCustomEvent event)
 bool ami_tool_info_request_write_cancel(AmiToolApp* app);
 void ami_tool_info_abort_write(AmiToolApp* app);
 bool ami_tool_info_build_dump(AmiToolApp* app, const char* id_hex, const char** error_message);
+bool ami_tool_info_load_dump(AmiToolApp* app, const uint8_t* dump, size_t size);
 bool ami_tool_info_handle_action_event(AmiToolApp* app, uint32_t event);
 bool ami_tool_info_handle_back(AmiToolApp* app);
 bool ami_tool_compute_password_from_uid(

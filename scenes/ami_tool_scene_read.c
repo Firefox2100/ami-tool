@@ -1,4 +1,5 @@
 #include "ami_tool_i.h"
+#include "../helpers/ami_tool_screen.h"
 #include <string.h>
 #include <stdio.h>
 #include <furi_hal.h>
@@ -75,29 +76,28 @@ static const char* ami_tool_scene_read_type_to_string(MfUltralightType type) {
 }
 
 static void ami_tool_scene_read_show_waiting(AmiToolApp* app) {
-    furi_string_printf(
-        app->text_box_store,
-        "NFC Read\n\nPlace an NTAG215 tag on the back of the Flipper.\nPress Back to cancel.");
-    text_box_reset(app->text_box);
-    text_box_set_text(app->text_box, furi_string_get_cstr(app->text_box_store));
+    ami_tool_ui_status(
+        app, "Read", "Ready to scan", "Hold an NTAG215 to the back of the Flipper", "Back: cancel");
 }
 
 static void ami_tool_scene_read_show_wrong_type(AmiToolApp* app) {
     furi_string_printf(
         app->text_box_store,
-        "Unsupported tag.\nExpected NTAG215 but detected %s.\n\nPress Back to exit.",
+        "This is %s. An NTAG215 is needed.",
         ami_tool_scene_read_type_to_string(app->read_result.tag_type));
-    text_box_reset(app->text_box);
-    text_box_set_text(app->text_box, furi_string_get_cstr(app->text_box_store));
+    ami_tool_ui_status(
+        app, "Read", "Wrong tag", furi_string_get_cstr(app->text_box_store), "OK: scan again");
+    ami_tool_screen_set_ok(app->screen, AmiToolEventReadRetry);
 }
 
 static void ami_tool_scene_read_show_error(AmiToolApp* app) {
-    furi_string_printf(
-        app->text_box_store,
-        "Read failed.\n%s\n\nPress Back to exit.",
-        ami_tool_scene_read_error_to_string(app->read_result.error));
-    text_box_reset(app->text_box);
-    text_box_set_text(app->text_box, furi_string_get_cstr(app->text_box_store));
+    ami_tool_ui_status(
+        app,
+        "Read",
+        "Read failed",
+        ami_tool_scene_read_error_to_string(app->read_result.error),
+        "OK: scan again");
+    ami_tool_screen_set_ok(app->screen, AmiToolEventReadRetry);
 }
 
 static int32_t ami_tool_scene_read_worker(void* context);
@@ -203,7 +203,6 @@ void ami_tool_scene_read_on_enter(void* context) {
     ami_tool_scene_read_reset_result(app);
     ami_tool_scene_read_show_waiting(app);
     ami_tool_scene_read_start_worker(app);
-    view_dispatcher_switch_to_view(app->view_dispatcher, AmiToolViewTextBox);
 }
 
 bool ami_tool_scene_read_on_event(void* context, SceneManagerEvent event) {
@@ -214,6 +213,11 @@ bool ami_tool_scene_read_on_event(void* context, SceneManagerEvent event) {
             return true;
         }
         switch(event.event) {
+        case AmiToolEventReadRetry:
+            app->read_scene_active = true;
+            ami_tool_scene_read_show_waiting(app);
+            ami_tool_scene_read_start_worker(app);
+            return true;
         case AmiToolEventReadSuccess:
             ami_tool_notify(app, true);
             ami_tool_scene_read_stop_thread(app);

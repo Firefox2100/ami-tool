@@ -121,8 +121,7 @@ static bool ami_tool_scene_generate_find_game_callback(
 }
 
 static void ami_tool_scene_generate_show_root_menu(AmiToolApp* app) {
-    submenu_reset(app->submenu);
-    submenu_set_header(app->submenu, "Generate Amiibo");
+    ami_tool_ui_menu(app, "Generate", NULL);
     submenu_add_item(
         app->submenu,
         "Pinned Amiibo",
@@ -152,12 +151,15 @@ static void ami_tool_scene_generate_show_root_menu(AmiToolApp* app) {
     app->generate_state = AmiToolGenerateStateRootMenu;
     app->generate_return_state = AmiToolGenerateStateRootMenu;
     app->generate_game_count = 0;
+    /* Stored as index + 1, so that 0 leaves the first item selected */
+    if(app->generate_root_selected) {
+        submenu_set_selected_item(app->submenu, app->generate_root_selected - 1);
+    }
     view_dispatcher_switch_to_view(app->view_dispatcher, AmiToolViewMenu);
 }
 
 static void ami_tool_scene_generate_show_platform_menu(AmiToolApp* app) {
-    submenu_reset(app->submenu);
-    submenu_set_header(app->submenu, "Choose Platform");
+    ami_tool_ui_menu(app, "Platform", NULL);
     for(size_t platform = 0; platform < AmiToolGeneratePlatformCount; platform++) {
         submenu_add_item(
             app->submenu,
@@ -171,12 +173,11 @@ static void ami_tool_scene_generate_show_platform_menu(AmiToolApp* app) {
 }
 
 static void ami_tool_scene_generate_show_games_menu(AmiToolApp* app) {
-    submenu_reset(app->submenu);
     ami_tool_generate_clear_amiibo_cache(app);
     ami_tool_scene_generate_clear_selected_game(app);
     furi_string_printf(
         app->text_box_store, "%s Games", ami_tool_scene_generate_platform_label(app->generate_platform));
-    submenu_set_header(app->submenu, furi_string_get_cstr(app->text_box_store));
+    ami_tool_ui_menu(app, furi_string_get_cstr(app->text_box_store), NULL);
 
     AmiToolGenerateListBuildContext ctx = {
         .app = app,
@@ -189,7 +190,7 @@ static void ami_tool_scene_generate_show_games_menu(AmiToolApp* app) {
     if(!file_ok) {
         furi_string_printf(
             app->text_box_store,
-            "Unable to read the %s game list.\n\nEnsure the assets folder is installed.",
+            "Assets missing\nCannot read the %s game list. Install the assets folder.",
             ami_tool_scene_generate_platform_label(app->generate_platform));
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStatePlatformMenu);
@@ -200,7 +201,7 @@ static void ami_tool_scene_generate_show_games_menu(AmiToolApp* app) {
     if(app->generate_game_count == 0) {
         furi_string_printf(
             app->text_box_store,
-            "No games found for %s.\n\nUpdate or regenerate your assets.",
+            "No games\nNone found for %s. Update your assets.",
             ami_tool_scene_generate_platform_label(app->generate_platform));
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStatePlatformMenu);
@@ -532,7 +533,7 @@ static void ami_tool_scene_generate_show_name_menu(AmiToolApp* app) {
     if(!ami_tool_scene_generate_show_cached_amiibo_menu(app)) {
         furi_string_set(
             app->text_box_store,
-            "No Amiibo names available.\n\nUpdate amiibo_name.dat and try again.");
+            "No names\nUpdate amiibo_name.dat and try again.");
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStateRootMenu);
     }
@@ -577,7 +578,7 @@ static void ami_tool_scene_generate_show_search_results(AmiToolApp* app) {
     if(!ami_tool_scene_generate_show_cached_amiibo_menu(app)) {
         furi_string_printf(
             app->text_box_store,
-            "No names contain\n\"%s\"\n\nPress Back to try again.",
+            "No matches\nNo names contain \"%s\".",
             app->search_query);
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStateSearchInput);
@@ -609,7 +610,7 @@ static void ami_tool_scene_generate_show_pinned_menu(AmiToolApp* app) {
     if(!ami_tool_scene_generate_show_cached_amiibo_menu(app)) {
         furi_string_set(
             app->text_box_store,
-            "No pinned Amiibo yet.\n\nOpen an Amiibo, press OK for\nactions and choose Pin.");
+            "Nothing pinned yet\nOpen an Amiibo, then choose Pin under Actions.");
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStateRootMenu);
     }
@@ -643,14 +644,14 @@ static bool ami_tool_scene_generate_show_cached_amiibo_menu(AmiToolApp* app) {
     size_t total_pages = (app->generate_amiibo_count + page_size - 1) / page_size;
     size_t current_page = (app->generate_page_offset / page_size) + 1;
 
-    submenu_reset(app->submenu);
-    furi_string_printf(
-        app->text_box_store,
-        "%s (%u/%u)",
-        furi_string_get_cstr(app->generate_selected_game),
+    char tag[24];
+    snprintf(
+        tag,
+        sizeof(tag),
+        "%u/%u",
         (unsigned int)current_page,
         (unsigned int)((total_pages > 0) ? total_pages : 1));
-    submenu_set_header(app->submenu, furi_string_get_cstr(app->text_box_store));
+    ami_tool_ui_menu(app, furi_string_get_cstr(app->generate_selected_game), tag);
 
     if(app->generate_page_offset > 0) {
         submenu_add_item(
@@ -730,7 +731,7 @@ static void ami_tool_scene_generate_show_amiibo_menu(AmiToolApp* app, size_t gam
     if(!found) {
         furi_string_printf(
             app->text_box_store,
-            "Unable to find the selected game.\n\nReturn to the list and try again.");
+            "Game not found\nGo back and choose it again.");
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStateGameList);
         furi_string_free(game_name);
@@ -746,7 +747,7 @@ static void ami_tool_scene_generate_show_amiibo_menu(AmiToolApp* app, size_t gam
     if(!ami_tool_scene_generate_show_cached_amiibo_menu(app)) {
         furi_string_set(
             app->text_box_store,
-            "Unable to load Amiibo list for the selected game.\n\nUpdate your assets.");
+            "Cannot load list\nUpdate your assets.");
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStateGameList);
         furi_string_free(game_name);
@@ -810,7 +811,7 @@ static void ami_tool_scene_generate_show_amiibo_placeholder(AmiToolApp* app, siz
     if(amiibo_index >= app->generate_amiibo_count) {
         furi_string_printf(
             app->text_box_store,
-            "Unknown Amiibo selection.\n\nReturn to the previous menu.");
+            "Unknown Amiibo\nGo back and choose again.");
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStateAmiiboList);
         return;
@@ -827,7 +828,7 @@ static void ami_tool_scene_generate_show_amiibo_placeholder(AmiToolApp* app, siz
         if(!ami_tool_scene_generate_load_page_entries(app)) {
             furi_string_set(
                 app->text_box_store,
-                "Unable to load Amiibo data.\n\nReturn to the previous menu.");
+                "Cannot load data\nGo back and try again.");
             ami_tool_scene_generate_commit_text_view(
                 app, AmiToolGenerateStateMessage, AmiToolGenerateStateAmiiboList);
             return;
@@ -838,7 +839,7 @@ static void ami_tool_scene_generate_show_amiibo_placeholder(AmiToolApp* app, siz
     if(local_index >= app->generate_page_entry_count) {
         furi_string_set(
             app->text_box_store,
-            "Unable to load Amiibo data.\n\nReturn to the previous menu.");
+            "Cannot load data\nGo back and try again.");
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStateAmiiboList);
         return;
@@ -847,7 +848,7 @@ static void ami_tool_scene_generate_show_amiibo_placeholder(AmiToolApp* app, siz
     FuriString* id_str = app->generate_page_ids[local_index];
     if(!id_str || furi_string_empty(id_str)) {
         furi_string_set(
-            app->text_box_store, "No Amiibo ID available.\n\nReturn to the previous menu.");
+            app->text_box_store, "No Amiibo ID\nGo back and choose another.");
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStateAmiiboList);
         return;
@@ -865,7 +866,7 @@ static void ami_tool_scene_generate_show_amiibo_placeholder(AmiToolApp* app, siz
     if(!ami_tool_info_build_dump(app, id_hex, &error_message)) {
         furi_string_printf(
             app->text_box_store,
-            "Unable to generate Amiibo dump.\n\n%s\nID: %s",
+            "Generation failed\n%s\nID: %s",
             error_message,
             id_hex[0] ? id_hex : "Unknown");
         ami_tool_blink(app, false);
@@ -888,9 +889,7 @@ static void ami_tool_scene_generate_commit_text_view(
     AmiToolGenerateState return_state) {
     app->generate_state = state;
     app->generate_return_state = return_state;
-    text_box_reset(app->text_box);
-    text_box_set_text(app->text_box, furi_string_get_cstr(app->text_box_store));
-    view_dispatcher_switch_to_view(app->view_dispatcher, AmiToolViewTextBox);
+    ami_tool_ui_message(app, "Generate", furi_string_get_cstr(app->text_box_store));
 }
 
 static bool ami_tool_scene_generate_iterate_games(
@@ -976,6 +975,7 @@ static void ami_tool_scene_generate_submenu_callback(void* context, uint32_t ind
 
     switch(app->generate_state) {
     case AmiToolGenerateStateRootMenu:
+        app->generate_root_selected = index + 1;
         if(index == AmiToolGenerateRootMenuIndexByName) {
             ami_tool_scene_generate_show_name_menu(app);
         } else if(index == AmiToolGenerateRootMenuIndexSearch) {

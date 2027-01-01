@@ -2,21 +2,55 @@
 
 This document describes the Bluetooth Low Energy (BLE) protocol used by AmiTool to communicate with a host device.
 
-## BLE Services and Characteristics
+## Service
 
-Once enabled BLE in the AmiTool app, it will start to advertise as a BLE peripheral, with name "AmiTool YourFlipperName". This will disable the Flipper's own BLE functions, because the firmware profile is replaced by the AmiTool app one. The official firmware does not support adding to the firmware profile to keep both functions working at the same time. To maintain compatibility with the official firmware, AmiTool replaces the firmware profile with its own, which includes the necessary services and characteristics for communication.
+Opening **Bluetooth** in AmiTool replaces the Flipper's own BLE profile with the Nordic UART Service (NUS) until you leave the screen. The firmware does not support running both.
 
-The two characteristics used by AmiTool are:
+| Role | UUID |
+|---|---|
+| Service | `6e400001-b5a3-f393-e0a9-e50e24dcca9e` |
+| Host to Flipper (write, write without response) | `6e400002-b5a3-f393-e0a9-e50e24dcca9e` |
+| Flipper to host (notify) | `6e400003-b5a3-f393-e0a9-e50e24dcca9e` |
 
-- 19ed82ae-ed21-4c9d-4145-228e61fe0000: This characteristic is used for receiving data from the Flipper device. Supports Notify and Indicate.
-- 19ed82ae-ed21-4c9d-4145-228e62fe0000: This characteristic is used for sending data to the Flipper device. Supports Write and Write Without Response.
+The device advertises as `Pixl ` (with the trailing space) and needs no pairing. Do not pair it from the host's Bluetooth settings: requests to pair are ignored. The 128 bit service UUID leaves room for only five characters of name.
 
-## Data Format
+Each write is one message. Wait for the reply before sending the next one.
 
-The protocol is binary. The format of each message is as follows, where the message are hex and size in bytes:
+## AmiTool commands
 
 | Function | Sent                 | Size | Response    | Size | Description                                     |
 | -------- | -------------------- | ---- | ----------- | ---- | ----------------------------------------------- |
-| Generate | A2 B0 + Character ID | 10   | B0 A2       | 2    | Generate a new character with the specified ID. |
+| Generate | A2 B0 + Character ID | 10   | B0 A2       | 2    | Generate and emulate the character with this ID. Needs `key_retail.bin`. No reply on failure. |
 | Get UID  | A2 B1                | 2    | B1 A2 + UID | 9    | Get the UID of the tag currently in memory      |
 | Get UID  | A2 B1                | 2    | B1 A2 00    | 3    | No tag in memory                                |
+
+## Dump upload, Pixl.js style
+
+A message is `command, status, chunk (2 bytes), data`. Requests have status 0. A reply status of 0 means success.
+
+| Command | Sent | Reply |
+|---|---|---|
+| Version `01` | `01 00 00 00` | `01 00 00 00`, 2 byte length, text |
+| Open `12` | path length, path, mode | `12 00 00 00` + file ID |
+| Write `15` | file ID, data | `15 00 00 00` for every chunk |
+| Close `13` | file ID | `13 00 00 00`, and the dump is emulated |
+
+The dump is 532 or 540 bytes. The path is ignored. Other file commands are answered with status 1.
+
+Unlike real Pixl.js, which replies only to the last write, every chunk is answered because TagMo waits for it.
+
+## Dump upload, AmiLoop style
+
+A frame is `02, length, payload, checksum, 03`. The checksum is the XOR of the length and payload.
+
+| Function | Payload sent | Reply payload |
+|---|---|---|
+| Version | `89` | `AmiLoop_FW_V1.0.7` |
+| Write | `87`, last flag, frame index, up to 128 bytes | `00` |
+| Set mode, reset | `8A mode`, `8F` | `00` (ignored) |
+
+Frames are numbered from 0. The dump is emulated after the frame marked last. A reply payload of `01` means an error.
+
+## TagMo
+
+Open **Bluetooth** on the Flipper, then TagMo's Bluetooth menu. TagMo picks Pixl.js from the name. AmiLoop can be chosen from its device type list instead.

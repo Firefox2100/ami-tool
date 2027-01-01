@@ -1,4 +1,5 @@
 #include "ami_tool_i.h"
+#include "../helpers/ami_tool_screen.h"
 #include <input/input.h>
 #include <string.h>
 
@@ -13,10 +14,6 @@ static bool ami_tool_scene_amiibo_link_regenerate_template(AmiToolApp* app);
 static void ami_tool_scene_amiibo_link_capture_completion_marker(AmiToolApp* app);
 static bool ami_tool_scene_amiibo_link_marker_written(const AmiToolApp* app);
 static void ami_tool_scene_amiibo_link_sync_listener_data(AmiToolApp* app);
-static void ami_tool_scene_amiibo_link_ready_button_callback(
-    GuiButtonType result,
-    InputType type,
-    void* context);
 
 static size_t ami_tool_scene_amiibo_link_config_start_page(const AmiToolApp* app) {
     if(!app || !app->tag_data || app->tag_data->pages_total < 4) {
@@ -99,10 +96,17 @@ static void ami_tool_scene_amiibo_link_show_text(AmiToolApp* app, const char* me
     if(!app || !message) {
         return;
     }
-    furi_string_set(app->text_box_store, message);
-    text_box_reset(app->text_box);
-    text_box_set_text(app->text_box, furi_string_get_cstr(app->text_box_store));
-    view_dispatcher_switch_to_view(app->view_dispatcher, AmiToolViewTextBox);
+    ami_tool_ui_message(app, "Blank Tag", message);
+    app->usage_info_visible = false;
+}
+
+/* OK checks for a finished write; after a check found none, the text says so */
+static void ami_tool_scene_amiibo_link_show_status(
+    AmiToolApp* app,
+    const char* heading,
+    const char* body) {
+    ami_tool_ui_status(app, "Blank Tag", heading, body, "OK: done   Back: stop");
+    ami_tool_screen_set_ok(app->screen, AmiToolEventAmiiboLinkWriteComplete);
     app->usage_info_visible = false;
 }
 
@@ -110,37 +114,10 @@ static void ami_tool_scene_amiibo_link_show_ready(AmiToolApp* app) {
     if(!app) {
         return;
     }
-    static const char* ready_text =
-        "Blank Tag\n\n"
-        "Flipper is emulating a blank NTAG215.\n"
-        "Use a compatible app to write data.\n"
-        "Press OK once writing is complete.\n"
-        "Press Back to stop.";
-    widget_reset(app->info_widget);
-    widget_add_text_scroll_element(app->info_widget, 2, 0, 124, 60, ready_text);
-    widget_add_button_element(
-        app->info_widget,
-        GuiButtonTypeCenter,
-        "OK",
-        ami_tool_scene_amiibo_link_ready_button_callback,
-        app);
-    view_dispatcher_switch_to_view(app->view_dispatcher, AmiToolViewInfo);
-    app->usage_info_visible = false;
+    ami_tool_scene_amiibo_link_show_status(
+        app, "Ready for writing", "Write to it with your app");
 }
 
-static void ami_tool_scene_amiibo_link_ready_button_callback(
-    GuiButtonType result,
-    InputType type,
-    void* context) {
-    AmiToolApp* app = context;
-    if(!app) {
-        return;
-    }
-    if((result == GuiButtonTypeCenter) && (type == InputTypeShort)) {
-        view_dispatcher_send_custom_event(
-            app->view_dispatcher, AmiToolEventAmiiboLinkWriteComplete);
-    }
-}
 
 static bool ami_tool_scene_amiibo_link_regenerate_template(AmiToolApp* app) {
     if(!app || !app->tag_data || !app->tag_data_valid) {
@@ -276,7 +253,7 @@ static bool ami_tool_scene_amiibo_link_prepare(AmiToolApp* app) {
 static bool ami_tool_scene_amiibo_link_start_session(AmiToolApp* app) {
     if(!ami_tool_scene_amiibo_link_prepare(app)) {
         ami_tool_scene_amiibo_link_show_text(
-            app, "Blank Tag\n\nUnable to prepare memory.\nPress Back to exit.");
+            app, "Setup failed\nCould not prepare the blank tag.");
         app->amiibo_link_active = false;
         app->amiibo_link_waiting_for_completion = false;
         return false;
@@ -284,7 +261,7 @@ static bool ami_tool_scene_amiibo_link_start_session(AmiToolApp* app) {
 
     if(!ami_tool_info_start_emulation(app)) {
         ami_tool_scene_amiibo_link_show_text(
-            app, "Blank Tag\n\nUnable to start emulation.\nPress Back to exit.");
+            app, "Emulation failed\nGo back and try again.");
         app->amiibo_link_active = false;
         app->amiibo_link_waiting_for_completion = false;
         return false;
@@ -345,10 +322,8 @@ static void ami_tool_scene_amiibo_link_handle_completion(AmiToolApp* app) {
 
     if(!ami_tool_scene_amiibo_link_marker_written(app)) {
         ami_tool_blink(app, false);
-        ami_tool_scene_amiibo_link_show_text(
-            app,
-            "Blank Tag\n\nNo data changes detected.\n"
-            "Ensure the writing app finishes\nbefore pressing OK.");
+        ami_tool_scene_amiibo_link_show_status(
+            app, "Nothing written yet", "Finish in your app, then press OK again");
         return;
     }
 
@@ -357,8 +332,7 @@ static void ami_tool_scene_amiibo_link_handle_completion(AmiToolApp* app) {
     if(!ami_tool_scene_amiibo_link_regenerate_template(app)) {
         ami_tool_scene_amiibo_link_show_text(
             app,
-            "Blank Tag\n\nUnable to rebuild Amiibo config.\n"
-            "Press Back to exit.");
+            "Rebuild failed\nCould not finish the Amiibo data.");
         ami_tool_info_stop_emulation(app);
         app->amiibo_link_active = false;
         return;
@@ -372,9 +346,7 @@ static void ami_tool_scene_amiibo_link_handle_completion(AmiToolApp* app) {
     }
 
     const char* failure_template =
-        "Blank Tag\n\nNo valid Amiibo data detected.\n"
-        "Detected ID: %s\n"
-        "Let the app finish writing and press OK again.";
+        "No Amiibo data\nDetected ID: %s. Finish writing, then try again.";
     char id_hex[17] = {0};
     const char* detected_id = "Unknown";
     if(ami_tool_extract_amiibo_id(app->tag_data, id_hex, sizeof(id_hex))) {
@@ -388,7 +360,7 @@ static void ami_tool_scene_amiibo_link_handle_completion(AmiToolApp* app) {
 
     if(!ami_tool_scene_amiibo_link_start_session(app)) {
         ami_tool_scene_amiibo_link_show_text(
-            app, "Blank Tag\n\nUnable to restart emulation.\nPress Back to exit.");
+            app, "Emulation failed\nGo back and try again.");
     }
 }
 
