@@ -218,15 +218,18 @@ bool ami_tool_scene_read_on_event(void* context, SceneManagerEvent event) {
             ami_tool_info_handle_write_event(app, event.event);
             return true;
         case AmiToolEventReadSuccess:
+            ami_tool_notify(app, true);
             ami_tool_scene_read_stop_thread(app);
             app->read_scene_active = false;
             ami_tool_scene_read_show_info(app);
             return true;
         case AmiToolEventReadWrongType:
+            ami_tool_notify(app, false);
             ami_tool_scene_read_stop_thread(app);
             ami_tool_scene_read_show_wrong_type(app);
             return true;
         case AmiToolEventReadError:
+            ami_tool_notify(app, false);
             ami_tool_scene_read_stop_thread(app);
             ami_tool_scene_read_show_error(app);
             return true;

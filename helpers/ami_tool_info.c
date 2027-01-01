@@ -8,6 +8,7 @@
 #include <nfc/nfc.h>
 #include <nfc/nfc_listener.h>
 #include <nfc/protocols/nfc_generic_event.h>
+#include <nfc/protocols/mf_ultralight/mf_ultralight_listener.h>
 #include <nfc/nfc_device.h>
 #include <furi_hal_nfc.h>
 
@@ -22,6 +23,7 @@ typedef enum {
     AmiToolInfoActionMenuIndexWriteTag,
     AmiToolInfoActionMenuIndexSaveToStorage,
     AmiToolInfoActionMenuIndexTogglePin,
+    AmiToolInfoActionMenuIndexDelete,
 } AmiToolInfoActionMenuIndex;
 
 static void ami_tool_info_widget_callback(GuiButtonType result, InputType type, void* context);
@@ -1183,6 +1185,7 @@ bool ami_tool_info_change_uid(AmiToolApp* app) {
 
     const char* id_arg = app->info_last_has_id ? app->info_last_id : NULL;
     ami_tool_info_show_page(app, id_arg, app->info_last_from_read);
+    ami_tool_blink(app, true);
 
     return true;
 }
@@ -1425,6 +1428,7 @@ bool ami_tool_info_save_to_storage(AmiToolApp* app) {
     }
 
     furi_string_free(path);
+    ami_tool_blink(app, success);
     return success;
 }
 
@@ -1434,6 +1438,8 @@ void ami_tool_info_toggle_pin(AmiToolApp* app) {
     const char* id_hex = app->info_last_has_id ? app->info_last_id : NULL;
     FuriString* path = furi_string_alloc();
     AmiToolPinResult result = ami_tool_pins_toggle(app, id_hex, path);
+    ami_tool_blink(
+        app, result == AmiToolPinResultPinned || result == AmiToolPinResultUnpinned);
 
     char message[128];
     switch(result) {
@@ -1523,6 +1529,9 @@ static void ami_tool_info_actions_submenu_callback(void* context, uint32_t index
     case AmiToolInfoActionMenuIndexSaveToStorage:
         event = AmiToolEventInfoActionSaveToStorage;
         break;
+    case AmiToolInfoActionMenuIndexDelete:
+        event = AmiToolEventInfoActionDelete;
+        break;
     case AmiToolInfoActionMenuIndexTogglePin:
         event = AmiToolEventInfoActionTogglePin;
         break;
@@ -1573,6 +1582,15 @@ void ami_tool_info_show_actions_menu(AmiToolApp* app) {
             app->submenu,
             ami_tool_pins_is_pinned(app, pin_id) ? "Unpin" : "Pin",
             AmiToolInfoActionMenuIndexTogglePin,
+            ami_tool_info_actions_submenu_callback,
+            app);
+    }
+
+    if(app->saved_info_visible) {
+        submenu_add_item(
+            app->submenu,
+            "Delete File",
+            AmiToolInfoActionMenuIndexDelete,
             ami_tool_info_actions_submenu_callback,
             app);
     }
@@ -1642,8 +1660,13 @@ static bool ami_tool_info_write_password_pages(
 }
 
 static NfcCommand amiibo_emulation_cb(NfcGenericEvent event, void* context) {
-    UNUSED(event);
-    UNUSED(context);
+    AmiToolApp* app = context;
+    const MfUltralightListenerEvent* mfu_event = event.event_data;
+    /* Only count here: the NFC thread has to answer the reader in time */
+    if(event.protocol == NfcProtocolMfUltralight && mfu_event &&
+       mfu_event->type == MfUltralightListenerEventTypeAuth) {
+        app->emulation_auth_count++;
+    }
     return NfcCommandContinue; // keep the listener alive
 }
 
@@ -1676,6 +1699,7 @@ bool ami_tool_info_start_emulation(AmiToolApp* app) {
     if(!app->emulation_listener) {
         return false;
     }
+    ami_tool_emulation_monitor_reset(app);
     nfc_listener_start(app->emulation_listener, amiibo_emulation_cb, app);
 
     furi_string_set(
@@ -1729,6 +1753,7 @@ void ami_tool_info_handle_write_event(AmiToolApp* app, AmiToolCustomEvent event)
         view_dispatcher_switch_to_view(app->view_dispatcher, AmiToolViewTextBox);
         break;
     case AmiToolEventInfoWriteSuccess: {
+        ami_tool_notify(app, true);
         app->write_in_progress = false;
         app->write_waiting_for_tag = false;
         app->write_cancel_requested = false;
@@ -1737,6 +1762,8 @@ void ami_tool_info_handle_write_event(AmiToolApp* app, AmiToolCustomEvent event)
         break;
     }
     case AmiToolEventInfoWriteFailed:
+        ami_tool_notify(app, false);
+        /* fall through */
     case AmiToolEventInfoWriteCancelled: {
         app->write_in_progress = false;
         app->write_waiting_for_tag = false;

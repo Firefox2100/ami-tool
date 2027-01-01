@@ -3,7 +3,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define AMI_TOOL_GENERATE_READ_BUFFER 64
 #define AMI_TOOL_GENERATE_MENU_INDEX_PREV_PAGE UINT32_C(0xFFFFFFFE)
 #define AMI_TOOL_GENERATE_MENU_INDEX_NEXT_PAGE UINT32_C(0xFFFFFFFD)
 
@@ -11,20 +10,13 @@ typedef enum {
     AmiToolGenerateRootMenuIndexByName,
     AmiToolGenerateRootMenuIndexByGames,
     AmiToolGenerateRootMenuIndexPinned,
+    AmiToolGenerateRootMenuIndexSearch,
 } AmiToolGenerateRootMenuIndex;
 
-typedef bool (*AmiToolGenerateLineCallback)(void* context, size_t index, FuriString* line);
-
-static bool ami_tool_scene_generate_iterate_lines(
-    AmiToolApp* app,
-    const char* path,
-    bool skip_header,
-    AmiToolGenerateLineCallback callback,
-    void* context);
 static bool ami_tool_scene_generate_iterate_games(
     AmiToolApp* app,
     AmiToolGeneratePlatform platform,
-    AmiToolGenerateLineCallback callback,
+    AmiToolLineCallback callback,
     void* context);
 static bool ami_tool_scene_generate_find_mapping_for_game(
     AmiToolApp* app,
@@ -39,6 +31,8 @@ static void ami_tool_scene_generate_show_amiibo_menu(AmiToolApp* app, size_t gam
 static bool ami_tool_scene_generate_show_cached_amiibo_menu(AmiToolApp* app);
 static void ami_tool_scene_generate_change_page(AmiToolApp* app, int direction);
 static void ami_tool_scene_generate_show_name_menu(AmiToolApp* app);
+static void ami_tool_scene_generate_show_search_input(AmiToolApp* app);
+static void ami_tool_scene_generate_show_search_results(AmiToolApp* app);
 static void ami_tool_scene_generate_show_pinned_menu(AmiToolApp* app);
 static bool ami_tool_scene_generate_load_pinned_page(AmiToolApp* app);
 static void ami_tool_scene_generate_show_amiibo_placeholder(AmiToolApp* app, size_t amiibo_index);
@@ -267,6 +261,12 @@ static void ami_tool_scene_generate_show_root_menu(AmiToolApp* app) {
         app);
     submenu_add_item(
         app->submenu,
+        "Search by Name",
+        AmiToolGenerateRootMenuIndexSearch,
+        ami_tool_scene_generate_submenu_callback,
+        app);
+    submenu_add_item(
+        app->submenu,
         "Select by Games",
         AmiToolGenerateRootMenuIndexByGames,
         ami_tool_scene_generate_submenu_callback,
@@ -342,17 +342,34 @@ typedef struct {
     size_t total;
 } AmiToolGenerateNamePageContext;
 
+/* Case-insensitive substring match within the first length characters of name */
+static bool ami_tool_scene_generate_name_matches(const char* name, size_t length, const char* query) {
+    size_t query_length = strlen(query);
+    for(size_t start = 0; start + query_length <= length; start++) {
+        size_t i = 0;
+        while(i < query_length &&
+              tolower((unsigned char)name[start + i]) == tolower((unsigned char)query[i])) {
+            i++;
+        }
+        if(i == query_length) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool ami_tool_scene_generate_name_page_callback(
     void* context,
-    size_t index,
+    size_t line_index,
     FuriString* line) {
+    UNUSED(line_index);
     AmiToolGenerateNamePageContext* ctx = context;
     if(!ctx || furi_string_empty(line)) {
         return true;
     }
 
     const char* raw = furi_string_get_cstr(line);
-    const char* colon = strchr(raw, ':');
+    const char* colon = strrchr(raw, ':');
     if(!colon) {
         return true;
     }
@@ -366,7 +383,13 @@ static bool ami_tool_scene_generate_name_page_callback(
         value++;
     }
 
-    ctx->total++;
+    if(ctx->app->generate_list_source == AmiToolGenerateListSourceSearch &&
+       !ami_tool_scene_generate_name_matches(raw, name_len, ctx->app->search_query)) {
+        return true;
+    }
+
+    /* Position among the entries being listed, not in the file */
+    size_t index = ctx->total++;
 
     if(index < ctx->start || index >= ctx->end) {
         return true;
@@ -407,8 +430,7 @@ static bool ami_tool_scene_generate_load_name_page(AmiToolApp* app) {
         .total = 0,
     };
 
-    bool ok = ami_tool_scene_generate_iterate_lines(
-        app,
+    bool ok = ami_tool_iterate_lines(app->storage,
         APP_ASSETS_PATH("amiibo_name.dat"),
         true,
         ami_tool_scene_generate_name_page_callback,
@@ -474,8 +496,7 @@ static bool ami_tool_scene_generate_fill_page_names(AmiToolApp* app) {
         .remaining = app->generate_page_entry_count,
     };
 
-    bool ok = ami_tool_scene_generate_iterate_lines(
-        app,
+    bool ok = ami_tool_iterate_lines(app->storage,
         APP_ASSETS_PATH("amiibo.dat"),
         true,
         ami_tool_scene_generate_fill_names_callback,
@@ -592,6 +613,7 @@ static bool ami_tool_scene_generate_load_pinned_page(AmiToolApp* app) {
 static bool ami_tool_scene_generate_load_source_page(AmiToolApp* app) {
     switch(app->generate_list_source) {
     case AmiToolGenerateListSourceName:
+    case AmiToolGenerateListSourceSearch:
         return ami_tool_scene_generate_load_name_page(app);
     case AmiToolGenerateListSourceGame:
         return ami_tool_scene_generate_load_game_page(app);
@@ -642,6 +664,67 @@ static void ami_tool_scene_generate_show_name_menu(AmiToolApp* app) {
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStateRootMenu);
     }
+}
+
+static void ami_tool_scene_generate_search_done(void* context) {
+    AmiToolApp* app = context;
+    view_dispatcher_send_custom_event(app->view_dispatcher, AmiToolEventSearchEntered);
+}
+
+static void ami_tool_scene_generate_show_search_input(AmiToolApp* app) {
+    if(!app->text_input) {
+        app->text_input = text_input_alloc();
+        view_dispatcher_add_view(
+            app->view_dispatcher, AmiToolViewTextInput, text_input_get_view(app->text_input));
+    }
+    text_input_reset(app->text_input);
+    text_input_set_header_text(app->text_input, "Name contains:");
+    text_input_set_result_callback(
+        app->text_input,
+        ami_tool_scene_generate_search_done,
+        app,
+        app->search_query,
+        sizeof(app->search_query),
+        false);
+    app->generate_state = AmiToolGenerateStateSearchInput;
+    view_dispatcher_switch_to_view(app->view_dispatcher, AmiToolViewTextInput);
+}
+
+static void ami_tool_scene_generate_show_search_results(AmiToolApp* app) {
+    /* Not every keyboard has a space, so an underscore stands for one */
+    for(char* ch = app->search_query; *ch; ch++) {
+        if(*ch == '_') *ch = ' ';
+    }
+
+    furi_string_printf(app->generate_selected_game, "\"%s\"", app->search_query);
+    app->generate_list_source = AmiToolGenerateListSourceSearch;
+    app->generate_page_offset = 0;
+    app->generate_selected_index = 0;
+    ami_tool_generate_clear_amiibo_cache(app);
+
+    if(!ami_tool_scene_generate_show_cached_amiibo_menu(app)) {
+        furi_string_printf(
+            app->text_box_store,
+            "No names contain\n\"%s\"\n\nPress Back to try again.",
+            app->search_query);
+        ami_tool_scene_generate_commit_text_view(
+            app, AmiToolGenerateStateMessage, AmiToolGenerateStateSearchInput);
+    }
+}
+
+/* Left and Right move a page at a time, wrapping around at either end */
+static void ami_tool_scene_generate_jump_page(AmiToolApp* app, int direction) {
+    const size_t page_size = AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS;
+    size_t pages = (app->generate_amiibo_count + page_size - 1) / page_size;
+    if(pages < 2) {
+        return;
+    }
+
+    size_t page = app->generate_page_offset / page_size;
+    page = (direction > 0) ? (page + 1) % pages : (page + pages - 1) % pages;
+    app->generate_page_offset = page * page_size;
+    app->generate_selected_index = app->generate_page_offset;
+    ami_tool_scene_generate_show_cached_amiibo_menu(app);
 }
 
 static void ami_tool_scene_generate_show_pinned_menu(AmiToolApp* app) {
@@ -849,8 +932,7 @@ static bool ami_tool_scene_generate_find_mapping_for_game(
     };
 
     furi_string_reset(out_ids);
-    bool ok = ami_tool_scene_generate_iterate_lines(
-        app, path, true, ami_tool_scene_generate_mapping_callback, &context);
+    bool ok = ami_tool_iterate_lines(app->storage, path, true, ami_tool_scene_generate_mapping_callback, &context);
     return ok && context.found;
 }
 
@@ -917,6 +999,7 @@ static void ami_tool_scene_generate_show_amiibo_placeholder(AmiToolApp* app, siz
             "Unable to generate Amiibo dump.\n\n%s\nID: %s",
             error_message,
             id_hex[0] ? id_hex : "Unknown");
+        ami_tool_blink(app, false);
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStateAmiiboList);
         return;
@@ -925,6 +1008,7 @@ static void ami_tool_scene_generate_show_amiibo_placeholder(AmiToolApp* app, siz
     app->info_actions_visible = false;
     app->info_action_message_visible = false;
     ami_tool_info_show_page(app, id_hex, false);
+    ami_tool_blink(app, true);
     app->generate_state = AmiToolGenerateStateAmiiboPlaceholder;
     app->generate_return_state = AmiToolGenerateStateAmiiboList;
 }
@@ -940,75 +1024,10 @@ static void ami_tool_scene_generate_commit_text_view(
     view_dispatcher_switch_to_view(app->view_dispatcher, AmiToolViewTextBox);
 }
 
-static bool ami_tool_scene_generate_iterate_lines(
-    AmiToolApp* app,
-    const char* path,
-    bool skip_header,
-    AmiToolGenerateLineCallback callback,
-    void* context) {
-    if(!app->storage || !path || !callback) {
-        return false;
-    }
-
-    File* file = storage_file_alloc(app->storage);
-    if(!file) {
-        return false;
-    }
-
-    FuriString* line = furi_string_alloc();
-    bool success = false;
-
-    if(storage_file_open(file, path, FSAM_READ, FSOM_OPEN_EXISTING)) {
-        bool in_data_section = !skip_header;
-        size_t line_index = 0;
-        bool keep_reading = true;
-        uint8_t buffer[AMI_TOOL_GENERATE_READ_BUFFER];
-
-        while(keep_reading) {
-            size_t read = storage_file_read(file, buffer, sizeof(buffer));
-            if(read == 0) break;
-
-            for(size_t i = 0; i < read; i++) {
-                char ch = (char)buffer[i];
-                if(ch == '\r') {
-                    continue;
-                }
-                if(ch == '\n') {
-                    if(in_data_section) {
-                        if(!furi_string_empty(line)) {
-                            keep_reading = callback(context, line_index, line);
-                            line_index++;
-                        }
-                    } else if(furi_string_empty(line)) {
-                        in_data_section = true;
-                    }
-                    furi_string_reset(line);
-                    if(!keep_reading) break;
-                } else {
-                    furi_string_push_back(line, ch);
-                }
-            }
-
-            if(!keep_reading) break;
-        }
-
-        if(keep_reading && in_data_section && !furi_string_empty(line)) {
-            callback(context, line_index, line);
-        }
-
-        success = true;
-        storage_file_close(file);
-    }
-
-    furi_string_free(line);
-    storage_file_free(file);
-    return success;
-}
-
 static bool ami_tool_scene_generate_iterate_games(
     AmiToolApp* app,
     AmiToolGeneratePlatform platform,
-    AmiToolGenerateLineCallback callback,
+    AmiToolLineCallback callback,
     void* context) {
     const char* path = NULL;
     switch(platform) {
@@ -1032,7 +1051,7 @@ static bool ami_tool_scene_generate_iterate_games(
         return false;
     }
 
-    return ami_tool_scene_generate_iterate_lines(app, path, true, callback, context);
+    return ami_tool_iterate_lines(app->storage, path, true, callback, context);
 }
 
 static bool ami_tool_scene_generate_get_game_name(
@@ -1090,6 +1109,8 @@ static void ami_tool_scene_generate_submenu_callback(void* context, uint32_t ind
     case AmiToolGenerateStateRootMenu:
         if(index == AmiToolGenerateRootMenuIndexByName) {
             ami_tool_scene_generate_show_name_menu(app);
+        } else if(index == AmiToolGenerateRootMenuIndexSearch) {
+            ami_tool_scene_generate_show_search_input(app);
         } else if(index == AmiToolGenerateRootMenuIndexByGames) {
             ami_tool_scene_generate_show_platform_menu(app);
         } else if(index == AmiToolGenerateRootMenuIndexPinned) {
@@ -1132,9 +1153,11 @@ static void ami_tool_scene_generate_return_to_state(AmiToolApp* app, AmiToolGene
     case AmiToolGenerateStateGameList:
         ami_tool_scene_generate_show_games_menu(app);
         break;
+    case AmiToolGenerateStateSearchInput:
+        ami_tool_scene_generate_show_search_input(app);
+        break;
     case AmiToolGenerateStateAmiiboList:
-        if(app->generate_list_source == AmiToolGenerateListSourceName ||
-           app->generate_list_source == AmiToolGenerateListSourcePinned) {
+        if(app->generate_list_source != AmiToolGenerateListSourceGame) {
             if(!ami_tool_scene_generate_show_cached_amiibo_menu(app)) {
                 ami_tool_scene_generate_show_root_menu(app);
             }
@@ -1202,6 +1225,17 @@ bool ami_tool_scene_generate_on_event(void* context, SceneManagerEvent event) {
                     "Unable to save Amiibo.\nGenerate or read one first\nand check storage access.");
             }
             return true;
+        case AmiToolEventSearchEntered:
+            ami_tool_scene_generate_show_search_results(app);
+            return true;
+        case AmiToolEventPageLeft:
+        case AmiToolEventPageRight:
+            /* The same menu view also shows the actions menu, which has no pages */
+            if(app->generate_state == AmiToolGenerateStateAmiiboList) {
+                ami_tool_scene_generate_jump_page(
+                    app, event.event == AmiToolEventPageRight ? 1 : -1);
+            }
+            return true;
         case AmiToolEventInfoActionTogglePin:
             ami_tool_info_toggle_pin(app);
             return true;
@@ -1245,6 +1279,7 @@ bool ami_tool_scene_generate_on_event(void* context, SceneManagerEvent event) {
         switch(app->generate_state) {
         case AmiToolGenerateStateRootMenu:
             return false;
+        case AmiToolGenerateStateSearchInput:
         case AmiToolGenerateStatePlatformMenu:
             ami_tool_scene_generate_show_root_menu(app);
             return true;
@@ -1252,8 +1287,7 @@ bool ami_tool_scene_generate_on_event(void* context, SceneManagerEvent event) {
         ami_tool_scene_generate_show_platform_menu(app);
         return true;
     case AmiToolGenerateStateAmiiboList:
-        if(app->generate_list_source == AmiToolGenerateListSourceName ||
-           app->generate_list_source == AmiToolGenerateListSourcePinned) {
+        if(app->generate_list_source != AmiToolGenerateListSourceGame) {
             ami_tool_scene_generate_show_root_menu(app);
         } else {
             ami_tool_scene_generate_show_games_menu(app);
@@ -1280,6 +1314,11 @@ void ami_tool_scene_generate_on_exit(void* context) {
     ami_tool_scene_generate_clear_selected_game(app);
     ami_tool_info_stop_emulation(app);
     ami_tool_info_abort_write(app);
+    if(app->text_input) {
+        view_dispatcher_remove_view(app->view_dispatcher, AmiToolViewTextInput);
+        text_input_free(app->text_input);
+        app->text_input = NULL;
+    }
     app->info_actions_visible = false;
     app->info_action_message_visible = false;
 }

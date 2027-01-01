@@ -9,6 +9,9 @@
 #include <gui/modules/submenu.h>
 #include <gui/modules/text_box.h>
 #include <gui/modules/widget.h>
+#include <gui/modules/text_input.h>
+#include <gui/view_stack.h>
+#include <notification/notification.h>
 #include <gui/scene_manager.h>
 #include <storage/storage.h>
 #include <nfc/nfc.h>
@@ -23,12 +26,29 @@
 #define AMI_TOOL_RETAIL_KEY_FILENAME "key_retail.bin"
 #define AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS (32U)
 #define AMI_TOOL_SAVED_MAX_PAGE_ITEMS (12U)
+#define AMI_TOOL_SAVED_MAX_ENTRIES (256U)
+#define AMI_TOOL_SEARCH_MAX_LEN (24U)
 #define AMI_TOOL_NFC_FOLDER ANY_PATH("nfc")
 #define AMI_TOOL_PINS_FILENAME "pinned.txt"
 #define AMI_TOOL_PINS_MAX AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS
 #define AMI_TOOL_PIN_ID_LEN (16U)
 
 typedef struct AmiToolApp AmiToolApp;
+
+typedef struct {
+    uint64_t id;
+    char* file; /* Name within the NFC folder */
+    uint16_t rank; /* Line in amiibo_name.dat, so sorting by rank sorts by name */
+} AmiToolSavedEntry;
+
+typedef struct {
+    AmiToolSavedEntry* entries;
+    size_t count;
+    size_t capacity;
+    bool truncated;
+} AmiToolSavedIndex;
+
+typedef bool (*AmiToolLineCallback)(void* context, size_t index, FuriString* line);
 
 typedef struct {
     char* platform;
@@ -93,6 +113,7 @@ typedef enum {
     AmiToolViewMenu,
     AmiToolViewTextBox,
     AmiToolViewInfo,
+    AmiToolViewTextInput,
 } AmiToolView;
 
 /* Scene IDs */
@@ -113,6 +134,7 @@ typedef enum {
     AmiToolGenerateStateAmiiboList,
     AmiToolGenerateStateAmiiboPlaceholder,
     AmiToolGenerateStateMessage,
+    AmiToolGenerateStateSearchInput,
 } AmiToolGenerateState;
 
 typedef enum {
@@ -127,6 +149,7 @@ typedef enum {
     AmiToolGenerateListSourceGame,
     AmiToolGenerateListSourceName,
     AmiToolGenerateListSourcePinned,
+    AmiToolGenerateListSourceSearch,
 } AmiToolGenerateListSource;
 
 typedef enum {
@@ -165,6 +188,12 @@ typedef enum {
     AmiToolEventBluetoothGenerate,
     AmiToolEventBluetoothUidQuery,
     AmiToolEventInfoActionTogglePin,
+    AmiToolEventPageLeft,
+    AmiToolEventPageRight,
+    AmiToolEventSearchEntered,
+    AmiToolEventInfoActionDelete,
+    AmiToolEventDeleteConfirm,
+    AmiToolEventDeleteCancel,
 } AmiToolCustomEvent;
 
 typedef enum {
@@ -212,6 +241,18 @@ struct AmiToolApp {
     bool retail_key_loaded;
 
     Submenu* submenu;
+    ViewStack* menu_stack; /* The submenu with the page keys on top */
+    View* menu_keys;
+    NotificationApp* notifications;
+    /* What has happened to the emulated tag, for feedback */
+    volatile uint32_t emulation_auth_count; /* Written by the NFC thread */
+    uint32_t emulation_auth_seen;
+    uint32_t emulation_auth_tick;
+    uint32_t emulation_hash;
+    uint32_t emulation_change_tick;
+    bool emulation_write_pending;
+    TextInput* text_input; /* Allocated only while searching */
+    char search_query[AMI_TOOL_SEARCH_MAX_LEN];
 
     // Lazy Amiibo list paging state
     size_t generate_page_offset;
@@ -267,12 +308,11 @@ struct AmiToolApp {
     FuriString* generate_page_ids[AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS];
     FuriString* generate_selected_game;
     size_t saved_page_offset;
-    size_t saved_page_entry_count;
-    bool saved_has_next_page;
+    size_t saved_selected; /* Position of the opened file in the index */
     bool saved_info_visible;
-    FuriString* saved_page_display[AMI_TOOL_SAVED_MAX_PAGE_ITEMS];
-    FuriString* saved_page_paths[AMI_TOOL_SAVED_MAX_PAGE_ITEMS];
-    FuriString* saved_page_ids[AMI_TOOL_SAVED_MAX_PAGE_ITEMS];
+    bool saved_index_stale;
+    bool saved_confirm_visible;
+    AmiToolSavedIndex* saved_index; /* Allocated only while in Saved */
 
     bool amiibo_link_active;
     bool amiibo_link_waiting_for_completion;
@@ -301,6 +341,21 @@ extern const SceneManagerHandlers ami_tool_scene_handlers;
 AmiToolApp* ami_tool_alloc(void);
 void ami_tool_free(AmiToolApp* app);
 void ami_tool_generate_clear_amiibo_cache(AmiToolApp* app);
+void ami_tool_notify(AmiToolApp* app, bool success);
+void ami_tool_blink(AmiToolApp* app, bool success);
+void ami_tool_emulation_monitor_reset(AmiToolApp* app);
+void ami_tool_emulation_monitor_tick(AmiToolApp* app);
+View* ami_tool_menu_keys_alloc(AmiToolApp* app);
+bool ami_tool_iterate_lines(
+    Storage* storage,
+    const char* path,
+    bool skip_header,
+    AmiToolLineCallback callback,
+    void* context);
+AmiToolSavedIndex* ami_tool_saved_index_build(AmiToolApp* app);
+void ami_tool_saved_index_free(AmiToolSavedIndex* index);
+bool ami_tool_saved_index_delete(AmiToolApp* app, AmiToolSavedIndex* index, size_t position);
+bool ami_tool_saved_is_generated_name(const char* file);
 void ami_tool_info_show_page(AmiToolApp* app, const char* id_hex, bool from_read);
 void ami_tool_info_show_actions_menu(AmiToolApp* app);
 void ami_tool_info_show_action_message(AmiToolApp* app, const char* message);

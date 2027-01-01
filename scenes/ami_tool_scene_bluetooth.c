@@ -254,6 +254,7 @@ static void ami_tool_scene_bluetooth_handle_generate(AmiToolApp* app) {
     }
 
     ami_tool_scene_bluetooth_send_generate_ack(app);
+    ami_tool_blink(app, true);
 
     FuriString* name = furi_string_alloc();
     if(!ami_tool_info_get_name_for_id(app, id_hex, name) || furi_string_empty(name)) {

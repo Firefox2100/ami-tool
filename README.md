@@ -22,6 +22,14 @@ Designed as a general-purpose toolkit for Flipper Zero to work with NTAG215 figu
 
 And other combinations of the above features.
 
+Getting around:
+
+- **Search by Name** in the Generate menu lists every character whose name contains what you type. An underscore stands for a space.
+- **Left / Right** jump a page at a time in the long lists.
+- **Saved** lists every amiibo dump in the NFC folder, including renamed ones, sorted by name. Open one and choose **Delete File** to remove it, along with any game data written to it during emulation.
+- NFC operations vibrate and blink (once in green for success, twice in red for failure): reading or writing a tag, a reader authenticating against an emulated amiibo, and data being written into one. A scan that never authenticates, such as a phone only reading the tag, is not detected.
+- Other actions only blink: generating, loading, saving, pinning, deleting and changing the UID.
+
 ## Installation
 
 This app is not yet available in the official Flipper Zero app store. Instead, you can install it manually by following these steps:

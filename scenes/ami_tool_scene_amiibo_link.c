@@ -344,6 +344,7 @@ static void ami_tool_scene_amiibo_link_handle_completion(AmiToolApp* app) {
     ami_tool_scene_amiibo_link_sync_listener_data(app);
 
     if(!ami_tool_scene_amiibo_link_marker_written(app)) {
+        ami_tool_blink(app, false);
         ami_tool_scene_amiibo_link_show_text(
             app,
             "Blank Tag\n\nNo data changes detected.\n"
@@ -364,6 +365,7 @@ static void ami_tool_scene_amiibo_link_handle_completion(AmiToolApp* app) {
     }
 
     bool success = ami_tool_scene_amiibo_link_finalize(app);
+    ami_tool_blink(app, success);
     if(success) {
         app->amiibo_link_active = false;
         return;

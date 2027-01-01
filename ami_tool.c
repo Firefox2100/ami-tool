@@ -1,4 +1,5 @@
 #include "ami_tool_i.h"
+#include <notification/notification.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -73,8 +74,16 @@ AmiToolApp* ami_tool_alloc(void) {
 
     /* Submenu (main menu view) */
     app->submenu = submenu_alloc();
+    app->menu_stack = view_stack_alloc();
+    app->menu_keys = ami_tool_menu_keys_alloc(app);
+    view_stack_add_view(app->menu_stack, submenu_get_view(app->submenu));
+    view_stack_add_view(app->menu_stack, app->menu_keys);
     view_dispatcher_add_view(
-        app->view_dispatcher, AmiToolViewMenu, submenu_get_view(app->submenu));
+        app->view_dispatcher, AmiToolViewMenu, view_stack_get_view(app->menu_stack));
+    app->notifications = furi_record_open(RECORD_NOTIFICATION);
+    app->text_input = NULL;
+    app->emulation_auth_count = 0;
+    app->search_query[0] = '\0';
     app->generate_page_offset = 0;
     app->generate_selected_index = 0;
     app->generate_list_source = AmiToolGenerateListSourceGame;
@@ -150,14 +159,11 @@ AmiToolApp* ami_tool_alloc(void) {
     }
     app->generate_selected_game = furi_string_alloc();
     app->saved_page_offset = 0;
-    app->saved_page_entry_count = 0;
-    app->saved_has_next_page = false;
+    app->saved_selected = 0;
     app->saved_info_visible = false;
-    for(size_t i = 0; i < AMI_TOOL_SAVED_MAX_PAGE_ITEMS; i++) {
-        app->saved_page_display[i] = furi_string_alloc();
-        app->saved_page_paths[i] = furi_string_alloc();
-        app->saved_page_ids[i] = furi_string_alloc();
-    }
+    app->saved_index_stale = false;
+    app->saved_confirm_visible = false;
+    app->saved_index = NULL;
 
     app->amiibo_link_active = false;
     app->amiibo_link_waiting_for_completion = false;
@@ -197,6 +203,10 @@ void ami_tool_free(AmiToolApp* app) {
     view_dispatcher_remove_view(app->view_dispatcher, AmiToolViewInfo);
 
     /* Free modules */
+    view_stack_remove_view(app->menu_stack, app->menu_keys);
+    view_stack_remove_view(app->menu_stack, submenu_get_view(app->submenu));
+    view_stack_free(app->menu_stack);
+    view_free(app->menu_keys);
     submenu_free(app->submenu);
     text_box_free(app->text_box);
     furi_string_free(app->text_box_store);
@@ -237,20 +247,6 @@ void ami_tool_free(AmiToolApp* app) {
             app->generate_page_ids[i] = NULL;
         }
     }
-    for(size_t i = 0; i < AMI_TOOL_SAVED_MAX_PAGE_ITEMS; i++) {
-        if(app->saved_page_display[i]) {
-            furi_string_free(app->saved_page_display[i]);
-            app->saved_page_display[i] = NULL;
-        }
-        if(app->saved_page_paths[i]) {
-            furi_string_free(app->saved_page_paths[i]);
-            app->saved_page_paths[i] = NULL;
-        }
-        if(app->saved_page_ids[i]) {
-            furi_string_free(app->saved_page_ids[i]);
-            app->saved_page_ids[i] = NULL;
-        }
-    }
     ami_tool_reset_retail_key(app);
 
     /* Storage */
@@ -268,6 +264,8 @@ void ami_tool_free(AmiToolApp* app) {
         furi_record_close(RECORD_BT);
         app->bt = NULL;
     }
+
+    furi_record_close(RECORD_NOTIFICATION);
 
     /* GUI record */
     furi_record_close(RECORD_GUI);
@@ -294,6 +292,7 @@ static bool ami_tool_back_event_callback(void* context) {
 static void ami_tool_tick_event_callback(void* context) {
     furi_assert(context);
     AmiToolApp* app = context;
+    ami_tool_emulation_monitor_tick(app);
     scene_manager_handle_tick_event(app->scene_manager);
 }
 
