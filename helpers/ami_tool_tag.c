@@ -120,9 +120,7 @@ void ami_tool_clear_cached_tag(AmiToolApp* app) {
     app->info_action_message_visible = false;
     ami_tool_usage_clear(app);
     app->tag_data_valid = false;
-    if(app->tag_data) {
-        mf_ultralight_reset(app->tag_data);
-    }
+    mf_ultralight_reset(app->tag_data);
     app->tag_password_valid = false;
     memset(&app->tag_password, 0, sizeof(app->tag_password));
     app->tag_pack_valid = false;
