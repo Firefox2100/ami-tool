@@ -272,8 +272,7 @@ static bool ami_tool_scene_generate_name_page_callback(
     }
 
     AmiToolApp* app = ctx->app;
-    const size_t page_size =
-        AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS ? AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS : 1;
+    const size_t page_size = AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS;
     if(app->generate_page_entry_count >= page_size) {
         return false;
     }
@@ -293,8 +292,7 @@ static bool ami_tool_scene_generate_name_page_callback(
 }
 
 static bool ami_tool_scene_generate_load_name_page(AmiToolApp* app) {
-    const size_t page_size =
-        AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS ? AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS : 1;
+    const size_t page_size = AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS;
     size_t start = app->generate_page_offset;
     size_t end = start + page_size;
 
@@ -395,8 +393,7 @@ static bool ami_tool_scene_generate_fill_page_names(AmiToolApp* app) {
 }
 
 static bool ami_tool_scene_generate_load_game_page(AmiToolApp* app) {
-    const size_t page_size =
-        AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS ? AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS : 1;
+    const size_t page_size = AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS;
     size_t start = app->generate_page_offset;
     size_t end = start + page_size;
 
@@ -511,8 +508,7 @@ static bool ami_tool_scene_generate_load_page_entries(AmiToolApp* app) {
         return false;
     }
 
-    const size_t page_size =
-        AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS ? AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS : 1;
+    const size_t page_size = AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS;
     if(app->generate_amiibo_count == 0) {
         return false;
     }
@@ -628,8 +624,7 @@ static bool ami_tool_scene_generate_show_cached_amiibo_menu(AmiToolApp* app) {
         return false;
     }
 
-    const size_t page_size =
-        AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS ? AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS : 1;
+    const size_t page_size = AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS;
     if(app->generate_amiibo_count == 0) {
         return false;
     }
@@ -703,8 +698,7 @@ static void ami_tool_scene_generate_change_page(AmiToolApp* app, int direction) 
         return;
     }
 
-    const size_t page_size =
-        AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS ? AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS : 1;
+    const size_t page_size = AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS;
 
     if(direction > 0) {
         size_t new_offset = app->generate_page_offset + page_size;
@@ -824,8 +818,7 @@ static void ami_tool_scene_generate_show_amiibo_placeholder(AmiToolApp* app, siz
 
     app->generate_selected_index = amiibo_index;
 
-    const size_t page_size =
-        AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS ? AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS : 1;
+    const size_t page_size = AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS;
     size_t target_offset = (amiibo_index / page_size) * page_size;
     if(target_offset != app->generate_page_offset ||
        amiibo_index < app->generate_page_offset ||

@@ -73,9 +73,9 @@ static bool ami_tool_pins_read_path(
     if(storage_file_open(file, path, FSAM_READ, FSOM_OPEN_EXISTING)) {
         if(truncate || storage_file_size(file) <= max_size) {
             uint8_t buffer[AMI_TOOL_PINS_READ_BUFFER];
-            size_t read = 0;
-            while(furi_string_size(content) < max_size &&
-                  (read = storage_file_read(file, buffer, sizeof(buffer))) > 0) {
+            while(furi_string_size(content) < max_size) {
+                size_t read = storage_file_read(file, buffer, sizeof(buffer));
+                if(read == 0) break;
                 for(size_t i = 0; i < read; i++) {
                     furi_string_push_back(content, (char)buffer[i]);
                 }
@@ -342,9 +342,9 @@ bool ami_tool_pins_load(AmiToolApp* app, FuriString** ids, size_t max_ids, size_
 /* Copies name into a FAT-safe, ASCII-only file name stem. */
 static void ami_tool_pins_sanitize_name(const char* name, FuriString* out) {
     furi_string_reset(out);
-    const unsigned char* input = (const unsigned char*)(name ? name : "");
+    const unsigned char* input = (const unsigned char*)name;
 
-    while(*input && furi_string_size(out) < AMI_TOOL_PINS_FILE_NAME_MAX) {
+    while(input && *input && furi_string_size(out) < AMI_TOOL_PINS_FILE_NAME_MAX) {
         unsigned char ch = *input;
         if(ch < 0x80) {
             input++;
@@ -430,7 +430,7 @@ static bool ami_tool_pins_path_in_use(
         if(strcmp(entry.id, except_id) == 0) {
             continue;
         }
-        if(entry.path_length == furi_string_size(path) &&
+        if(entry.path && entry.path_length == furi_string_size(path) &&
            strncasecmp(entry.path, furi_string_get_cstr(path), entry.path_length) == 0) {
             return true;
         }

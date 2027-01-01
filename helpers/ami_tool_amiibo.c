@@ -95,11 +95,12 @@ static void amiibo_apply_uid_bytes(uint8_t* raw, const uint8_t* uid) {
 }
 
 static inline uint8_t* amiibo_bytes(MfUltralightData* tag_data) {
-    return &tag_data->page[0].data[0];
+    /* The whole page array viewed as one run of bytes, not just the first page */
+    return (uint8_t*)tag_data->page;
 }
 
 static inline const uint8_t* amiibo_bytes_const(const MfUltralightData* tag_data) {
-    return &tag_data->page[0].data[0];
+    return (const uint8_t*)tag_data->page;
 }
 
 void amiibo_configure_rf_interface(MfUltralightData* tag_data) {

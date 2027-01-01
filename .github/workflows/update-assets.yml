@@ -24,7 +24,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - run: pip install --only-binary :all: --require-hashes -r .github/requirements-assets.txt
+      - run: |
+          pip install --only-binary :all: --require-hashes -r .github/requirements-assets.txt
       - run: python amiibo_api_to_assets.py
       # A failure here stops the job, so bad data is never committed.
       - name: Check asset files

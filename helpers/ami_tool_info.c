@@ -1664,7 +1664,7 @@ void ami_tool_info_handle_write_event(AmiToolApp* app, AmiToolCustomEvent event)
     }
     case AmiToolEventInfoWriteFailed:
         ami_tool_notify(app, false);
-        /* fall through */
+        __attribute__((fallthrough));
     case AmiToolEventInfoWriteCancelled: {
         app->write_in_progress = false;
         app->write_waiting_for_tag = false;

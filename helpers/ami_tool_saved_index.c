@@ -173,6 +173,7 @@ AmiToolSavedIndex* ami_tool_saved_index_build(AmiToolApp* app) {
     }
 
     AmiToolSavedIndex* index = malloc(sizeof(AmiToolSavedIndex));
+    *index = (AmiToolSavedIndex){0};
     /* On the heap: the app stack is only 2 KB */
     char* name = malloc(AMI_TOOL_SAVED_NAME_BUFFER);
     FuriString* path = furi_string_alloc();
