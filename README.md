@@ -8,27 +8,22 @@ This project is usable but still in development. Ensure you back up all importan
 
 ## Features
 
-Designed as a general-purpose toolkit for Flipper Zero to work with NTAG215 figures/cards for gaming consoles, this app aims to provide the following features:
+- **Read** NTAG215 figures and cards, and see the character's name, series, type, release dates and the games that use it.
+- **Emulate** the loaded tag, or **write** it to a blank NTAG215.
+- **Generate** any character by name, by search or by game, and give a tag a new random UID.
+- **Blank Tag Emulation**: let another app or device write an amiibo to the Flipper.
+- **Bluetooth**: send an amiibo from TagMo and other apps that support Pixl.js or AmiLoop.
+- **Save** dumps to the SD card, and **pin** favourites so they appear in the Flipper's Archive app.
 
-- **Reading NTAG215 character NFC tags**: Read data from physical NTAG215 gaming tags and store it on the Flipper Zero.
-- **Displaying character information**: Show detailed information about the tag, including character name, series, type, usage, and other metadata. This information is sourced from the AmiiboAPI (https://amiiboapi.org/).
-- **Emulating NTAG215 gaming NFC tags**: Emulate the loaded data, allowing the Flipper Zero to function as the corresponding character tag.
-- **Writing game data to NFC tags**: Write currently loaded tag data to blank NTAG 215 tags, or a compatible device.
-- **Generating character data**: Create a synthetic character data structure based on selected character.  The result would be a blank data file that can be written to a blank NTAG 215 tag, with no owner or game information.
-- **Randomising the unique identifier (UID)**: Modify the UID of the loaded character data to a random valid value, allowing one tag to be used as multiple different tags.
-- **Emulating a blank tag**: Emulate a blank NTAG 215 tag that can be written into with other devices.
-- **Saving and loading character data files**: Store generated or read data files on the Flipper Zero's storage for later use.
-- **Pinning favourite characters**: Pin any character from its actions menu to reach it quickly from the "Pinned Amiibo" list in the generate menu. Pinning also saves the character under its name to `/nfc/Amiibo Pins` and adds it to the Favorites tab of the Flipper's Archive app, so it can be emulated without opening AmiTool. Characters that share a name are numbered (`Ken`, `Ken 2`, ...). Unpinning removes it from both lists and deletes that copy, including any game data written to it while emulating from Archive.
+Character data comes from [AmiiboAPI](https://amiiboapi.org/).
 
-And other combinations of the above features.
+## Guides
 
-Getting around:
-
-- **Search by Name** in the Generate menu lists every character whose name contains what you type. An underscore stands for a space.
-- **Left / Right** jump a page at a time in the long lists.
-- **Saved** lists every amiibo dump in the NFC folder, including renamed ones, sorted by name. Open one and choose **Delete File** to remove it, along with any game data written to it during emulation.
-- NFC operations vibrate and blink (once in green for success, twice in red for failure): reading or writing a tag, a reader authenticating against an emulated amiibo, and data being written into one. A scan that never authenticates, such as a phone only reading the tag, is not detected.
-- Other actions only blink: generating, loading, saving, pinning, deleting and changing the UID.
+- [Generating and using an amiibo](docs/Generating.md)
+- [Reading, writing and blank tags](docs/Tags.md)
+- [Saved files and pins](docs/Library.md)
+- [Bluetooth](docs/Bluetooth.md), and the [BLE protocol](docs/BLE%20Protocol.md) for client authors
+- [Development](docs/Development.md)
 
 ## Installation
 
@@ -43,57 +38,17 @@ This app is not yet available in the official Flipper Zero app store. Instead, y
 
 Flipper apps are built against a specific firmware API version. Releases are built with the official release SDK. If your Flipper reports a mismatch such as `App: 87, FW: 88`, or you run custom firmware, build the app with [uFBT](https://github.com/flipperdevices/flipperzero-ufbt) using the SDK that matches your installed firmware.
 
-## Usage
+## The key file
 
-To use the generation and UID randomisation features, you will need to have a `key_retail.bin` file available in the app data directory (`/apps_data/ami_tool`). This file contains the necessary cryptographic keys to encrypt/decrypt and sign character data. It is legally Nintendo's intellectual property, and cannot be distributed with this project. You will need to obtain it yourself, for example by dumping it from a console you own that supports such functionality, or by finding it from other sources. We will not provide instructions on how to obtain this file, as doing so may violate Nintendo's terms of service or local laws, but there are plenty of guides online.
+To generate, write or change the UID of an amiibo, you need a `key_retail.bin` file available in the app data directory (`/apps_data/ami_tool`). This file contains the necessary cryptographic keys to encrypt/decrypt and sign character data. It is legally Nintendo's intellectual property, and cannot be distributed with this project. You will need to obtain it yourself, for example by dumping it from a console you own that supports such functionality, or by finding it from other sources. We will not provide instructions on how to obtain this file, as doing so may violate Nintendo's terms of service or local laws, but there are plenty of guides online.
 
 The key file must be exactly 160 bytes. The app checks its layout when loading it and reports an error for a wrong or corrupted file.
 
-Following are some screenshots of the app in action, all the steps of usage are guided within the app itself.
+## Screenshots
 
-**Main Menu**
+![Main menu](docs/screenshots/main-menu.png) ![Generate menu](docs/screenshots/generate-menu.png) ![Character list](docs/screenshots/choose-character.png)
 
-![Amiibo Toolkit Main Menu](docs/screenshots/main-menu.png)
-
-**Read Amiibo Tag**
-
-![Read Amiibo Tag](docs/screenshots/read-menu.png)
-
-**Generate Amiibo Data**
-
-![Generate Amiibo Data](docs/screenshots/generate-menu.png)
-
-**Select Which Platform to Generate For**
-
-![Select Platform](docs/screenshots/choose-platform.png)
-
-**Select Game Series**
-
-![Select Game Series](docs/screenshots/choose-game.png)
-
-**Select Character**
-
-![Select Character](docs/screenshots/choose-character.png)
-
-**Amiibo Information Display**
-
-![Amiibo Information Display](docs/screenshots/amiibo-info.png)
-
-**More Amiibo Information Display**
-
-![More Amiibo Information Display](docs/screenshots/amiibo-info-2.png)
-
-**Emulate Amiibo Tag**
-
-![Emulate Amiibo Tag](docs/screenshots/emulate-menu.png)
-
-**Usage Info Display**
-
-![Usage Info Display](docs/screenshots/usage-info.png)
-
-**View Saved Amiibo Files**
-
-![View Saved Amiibo Files](docs/screenshots/saved-menu.png)
+![Amiibo page](docs/screenshots/amiibo-info.png) ![Emulating](docs/screenshots/emulate-menu.png) ![Receiving over Bluetooth](docs/screenshots/bluetooth-receiving.png)
 
 ## Acknowledgments
 

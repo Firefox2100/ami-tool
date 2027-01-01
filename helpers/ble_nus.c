@@ -42,9 +42,9 @@ typedef struct __attribute__((packed)) {
 #define BLE_NUS_NUMERIC_COMPARISON_EVENT (0x0409U)
 
 /* Standard HCI events, seen here before the firmware handles them */
-#define BLE_NUS_HCI_DISCONNECTION_EVENT        (0x05U)
-#define BLE_NUS_HCI_LE_META_EVENT              (0x3EU)
-#define BLE_NUS_HCI_LE_CONNECTION_COMPLETE     (0x01U)
+#define BLE_NUS_HCI_DISCONNECTION_EVENT          (0x05U)
+#define BLE_NUS_HCI_LE_META_EVENT                (0x3EU)
+#define BLE_NUS_HCI_LE_CONNECTION_COMPLETE       (0x01U)
 #define BLE_NUS_HCI_LE_ENHANCED_CONNECT_COMPLETE (0x0AU)
 
 typedef struct {
@@ -237,9 +237,7 @@ void ble_profile_nus_set_rx_callback(
     profile->callback = callback;
 }
 
-void ble_profile_nus_set_link_callback(
-    FuriHalBleProfileBase* base,
-    BleNusLinkCallback callback) {
+void ble_profile_nus_set_link_callback(FuriHalBleProfileBase* base, BleNusLinkCallback callback) {
     furi_check(base);
     furi_check(base->config == ble_profile_nus);
 

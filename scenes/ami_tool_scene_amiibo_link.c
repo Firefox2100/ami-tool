@@ -3,17 +3,11 @@
 #include <input/input.h>
 #include <string.h>
 
-#define AMI_TOOL_AMIIBO_LINK_COMPLETION_PAGE (129U)
+#define AMI_TOOL_AMIIBO_LINK_COMPLETION_PAGE  (129U)
 #define AMI_TOOL_AMIIBO_LINK_GUARD_STACK_SIZE (1024U)
 #define AMI_TOOL_AMIIBO_LINK_GUARD_PERIOD_MS  (1U)
 #define AMI_TOOL_AMIIBO_LINK_CFGLCK_MASK      (0x40U)
 #define TAG                                   "AmiTool"
-
-static void ami_tool_scene_amiibo_link_handle_completion(AmiToolApp* app);
-static bool ami_tool_scene_amiibo_link_regenerate_template(AmiToolApp* app);
-static void ami_tool_scene_amiibo_link_capture_completion_marker(AmiToolApp* app);
-static bool ami_tool_scene_amiibo_link_marker_written(const AmiToolApp* app);
-static void ami_tool_scene_amiibo_link_sync_listener_data(AmiToolApp* app);
 
 static size_t ami_tool_scene_amiibo_link_config_start_page(const AmiToolApp* app) {
     if(!app || !app->tag_data || app->tag_data->pages_total < 4) {
@@ -36,8 +30,8 @@ static size_t ami_tool_scene_amiibo_link_config_start_page(const AmiToolApp* app
 static int32_t ami_tool_scene_amiibo_link_guard_worker(void* context) {
     AmiToolApp* app = context;
     /* The listener owns this buffer and only exposes it as const */
-    MfUltralightData* data = (MfUltralightData*)nfc_listener_get_data(
-        app->emulation_listener, NfcProtocolMfUltralight);
+    MfUltralightData* data =
+        (MfUltralightData*)nfc_listener_get_data(app->emulation_listener, NfcProtocolMfUltralight);
 
     const size_t config_start = data->pages_total - 4;
     uint8_t* auth0 = &data->page[config_start].data[3];
@@ -101,10 +95,8 @@ static void ami_tool_scene_amiibo_link_show_text(AmiToolApp* app, const char* me
 }
 
 /* OK checks for a finished write; after a check found none, the text says so */
-static void ami_tool_scene_amiibo_link_show_status(
-    AmiToolApp* app,
-    const char* heading,
-    const char* body) {
+static void
+    ami_tool_scene_amiibo_link_show_status(AmiToolApp* app, const char* heading, const char* body) {
     ami_tool_ui_status(app, "Blank Tag", heading, body, "OK: done   Back: stop");
     ami_tool_screen_set_ok(app->screen, AmiToolEventAmiiboLinkWriteComplete);
     app->usage_info_visible = false;
@@ -114,10 +106,8 @@ static void ami_tool_scene_amiibo_link_show_ready(AmiToolApp* app) {
     if(!app) {
         return;
     }
-    ami_tool_scene_amiibo_link_show_status(
-        app, "Ready for writing", "Write to it with your app");
+    ami_tool_scene_amiibo_link_show_status(app, "Ready for writing", "Write to it with your app");
 }
-
 
 static bool ami_tool_scene_amiibo_link_regenerate_template(AmiToolApp* app) {
     if(!app || !app->tag_data || !app->tag_data_valid) {
@@ -144,7 +134,8 @@ static bool ami_tool_scene_amiibo_link_regenerate_template(AmiToolApp* app) {
     }
     static const uint8_t dynamic_lock_defaults[4] = {0x01, 0x00, 0x0F, 0xBD};
     size_t dynamic_lock_page = tag->pages_total - 5;
-    memcpy(tag->page[dynamic_lock_page].data, dynamic_lock_defaults, sizeof(dynamic_lock_defaults));
+    memcpy(
+        tag->page[dynamic_lock_page].data, dynamic_lock_defaults, sizeof(dynamic_lock_defaults));
 
     size_t config_start = ami_tool_scene_amiibo_link_config_start_page(app);
     if(config_start == 0 || (config_start + 3) >= tag->pages_total) {
@@ -222,7 +213,7 @@ static bool ami_tool_scene_amiibo_link_prepare(AmiToolApp* app) {
 
     ami_tool_clear_cached_tag(app);
 
-    if(amiibo_prepare_blank_tag(app->tag_data) != RFIDX_OK) {
+    if(amiibo_prepare_blank_tag(app->tag_data) != RfidxStatusOk) {
         return false;
     }
 
@@ -260,8 +251,7 @@ static bool ami_tool_scene_amiibo_link_start_session(AmiToolApp* app) {
     }
 
     if(!ami_tool_info_start_emulation(app)) {
-        ami_tool_scene_amiibo_link_show_text(
-            app, "Emulation failed\nGo back and try again.");
+        ami_tool_scene_amiibo_link_show_text(app, "Emulation failed\nGo back and try again.");
         app->amiibo_link_active = false;
         app->amiibo_link_waiting_for_completion = false;
         return false;
@@ -275,17 +265,10 @@ static bool ami_tool_scene_amiibo_link_start_session(AmiToolApp* app) {
     return true;
 }
 
-static bool ami_tool_scene_amiibo_link_finalize(AmiToolApp* app) {
-    if(!app || !app->tag_data || !app->tag_data_valid) {
-        return false;
-    }
-
+/* Shows what the other app wrote. The dump is complete after regenerate_template */
+static void ami_tool_scene_amiibo_link_finalize(AmiToolApp* app) {
     ami_tool_info_stop_emulation(app);
     amiibo_configure_rf_interface(app->tag_data);
-
-    if(app->tag_data->pages_total < 2) {
-        return false;
-    }
 
     size_t password_page = app->tag_data->pages_total - 2;
     size_t pack_page = app->tag_data->pages_total - 1;
@@ -310,7 +293,6 @@ static bool ami_tool_scene_amiibo_link_finalize(AmiToolApp* app) {
     }
 
     ami_tool_info_show_page(app, id_arg, true);
-    return true;
 }
 
 static void ami_tool_scene_amiibo_link_handle_completion(AmiToolApp* app) {
@@ -331,37 +313,15 @@ static void ami_tool_scene_amiibo_link_handle_completion(AmiToolApp* app) {
 
     if(!ami_tool_scene_amiibo_link_regenerate_template(app)) {
         ami_tool_scene_amiibo_link_show_text(
-            app,
-            "Rebuild failed\nCould not finish the Amiibo data.");
+            app, "Rebuild failed\nCould not finish the Amiibo data.");
         ami_tool_info_stop_emulation(app);
         app->amiibo_link_active = false;
         return;
     }
 
-    bool success = ami_tool_scene_amiibo_link_finalize(app);
-    ami_tool_blink(app, success);
-    if(success) {
-        app->amiibo_link_active = false;
-        return;
-    }
-
-    const char* failure_template =
-        "No Amiibo data\nDetected ID: %s. Finish writing, then try again.";
-    char id_hex[17] = {0};
-    const char* detected_id = "Unknown";
-    if(ami_tool_extract_amiibo_id(app->tag_data, id_hex, sizeof(id_hex))) {
-        detected_id = id_hex;
-    }
-    FuriString* message = furi_string_alloc_set(failure_template);
-    furi_string_replace_all_str(message, "%s", detected_id);
-    ami_tool_scene_amiibo_link_show_text(app, furi_string_get_cstr(message));
-    furi_string_free(message);
+    ami_tool_scene_amiibo_link_finalize(app);
+    ami_tool_blink(app, true);
     app->amiibo_link_active = false;
-
-    if(!ami_tool_scene_amiibo_link_start_session(app)) {
-        ami_tool_scene_amiibo_link_show_text(
-            app, "Emulation failed\nGo back and try again.");
-    }
 }
 
 void ami_tool_scene_amiibo_link_on_enter(void* context) {

@@ -36,26 +36,17 @@ static void ami_tool_scene_generate_show_search_results(AmiToolApp* app);
 static void ami_tool_scene_generate_show_pinned_menu(AmiToolApp* app);
 static bool ami_tool_scene_generate_load_pinned_page(AmiToolApp* app);
 static void ami_tool_scene_generate_show_amiibo_placeholder(AmiToolApp* app, size_t amiibo_index);
-static void ami_tool_scene_generate_clear_selected_game(AmiToolApp* app);
 static void ami_tool_scene_generate_clear_selected_game(AmiToolApp* app) {
-    if(app->generate_selected_game) {
-        furi_string_reset(app->generate_selected_game);
-    }
+    furi_string_reset(app->generate_selected_game);
     app->generate_page_offset = 0;
     app->generate_selected_index = 0;
     app->generate_list_source = AmiToolGenerateListSourceGame;
 }
 
-void ami_tool_generate_clear_amiibo_cache(AmiToolApp* app) {
-    if(!app) return;
-
+static void ami_tool_generate_clear_amiibo_cache(AmiToolApp* app) {
     for(size_t i = 0; i < AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS; i++) {
-        if(app->generate_page_names[i]) {
-            furi_string_reset(app->generate_page_names[i]);
-        }
-        if(app->generate_page_ids[i]) {
-            furi_string_reset(app->generate_page_ids[i]);
-        }
+        furi_string_reset(app->generate_page_names[i]);
+        furi_string_reset(app->generate_page_ids[i]);
     }
 
     app->generate_page_entry_count = 0;
@@ -77,19 +68,32 @@ static bool ami_tool_scene_generate_get_game_name(
     AmiToolGeneratePlatform platform,
     size_t target_index,
     FuriString* out);
-static const char* ami_tool_scene_generate_platform_label(AmiToolGeneratePlatform platform);
-static const char* ami_tool_scene_generate_platform_mapping_path(AmiToolGeneratePlatform platform);
 static void ami_tool_scene_generate_return_to_state(AmiToolApp* app, AmiToolGenerateState state);
+
+static const struct {
+    const char* label;
+    const char* games_path;
+    const char* mapping_path;
+} ami_tool_platforms[AmiToolGeneratePlatformCount] = {
+    [AmiToolGeneratePlatform3DS] =
+        {"3DS", APP_ASSETS_PATH("game_3ds.dat"), APP_ASSETS_PATH("game_3ds_mapping.dat")},
+    [AmiToolGeneratePlatformWiiU] =
+        {"Wii U", APP_ASSETS_PATH("game_wiiu.dat"), APP_ASSETS_PATH("game_wiiu_mapping.dat")},
+    [AmiToolGeneratePlatformSwitch] =
+        {"Switch", APP_ASSETS_PATH("game_switch.dat"), APP_ASSETS_PATH("game_switch_mapping.dat")},
+    [AmiToolGeneratePlatformSwitch2] =
+        {"Switch 2",
+         APP_ASSETS_PATH("game_switch2.dat"),
+         APP_ASSETS_PATH("game_switch2_mapping.dat")},
+};
 
 typedef struct {
     AmiToolApp* app;
     size_t count;
 } AmiToolGenerateListBuildContext;
 
-static bool ami_tool_scene_generate_add_game_callback(
-    void* context,
-    size_t index,
-    FuriString* name) {
+static bool
+    ami_tool_scene_generate_add_game_callback(void* context, size_t index, FuriString* name) {
     AmiToolGenerateListBuildContext* ctx = context;
     submenu_add_item(
         ctx->app->submenu,
@@ -107,10 +111,8 @@ typedef struct {
     bool found;
 } AmiToolGenerateFindGameContext;
 
-static bool ami_tool_scene_generate_find_game_callback(
-    void* context,
-    size_t index,
-    FuriString* name) {
+static bool
+    ami_tool_scene_generate_find_game_callback(void* context, size_t index, FuriString* name) {
     AmiToolGenerateFindGameContext* find_ctx = context;
     if(index == find_ctx->target_index) {
         furi_string_set(find_ctx->result, name);
@@ -163,7 +165,7 @@ static void ami_tool_scene_generate_show_platform_menu(AmiToolApp* app) {
     for(size_t platform = 0; platform < AmiToolGeneratePlatformCount; platform++) {
         submenu_add_item(
             app->submenu,
-            ami_tool_scene_generate_platform_label((AmiToolGeneratePlatform)platform),
+            ami_tool_platforms[platform].label,
             platform,
             ami_tool_scene_generate_submenu_callback,
             app);
@@ -176,8 +178,8 @@ static void ami_tool_scene_generate_show_games_menu(AmiToolApp* app) {
     ami_tool_generate_clear_amiibo_cache(app);
     ami_tool_scene_generate_clear_selected_game(app);
     furi_string_printf(
-        app->text_box_store, "%s Games", ami_tool_scene_generate_platform_label(app->generate_platform));
-    ami_tool_ui_menu(app, furi_string_get_cstr(app->text_box_store), NULL);
+        app->text_buffer, "%s Games", ami_tool_platforms[app->generate_platform].label);
+    ami_tool_ui_menu(app, furi_string_get_cstr(app->text_buffer), NULL);
 
     AmiToolGenerateListBuildContext ctx = {
         .app = app,
@@ -189,9 +191,9 @@ static void ami_tool_scene_generate_show_games_menu(AmiToolApp* app) {
 
     if(!file_ok) {
         furi_string_printf(
-            app->text_box_store,
+            app->text_buffer,
             "Assets missing\nCannot read the %s game list. Install the assets folder.",
-            ami_tool_scene_generate_platform_label(app->generate_platform));
+            ami_tool_platforms[app->generate_platform].label);
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStatePlatformMenu);
         return;
@@ -200,9 +202,9 @@ static void ami_tool_scene_generate_show_games_menu(AmiToolApp* app) {
     app->generate_game_count = ctx.count;
     if(app->generate_game_count == 0) {
         furi_string_printf(
-            app->text_box_store,
+            app->text_buffer,
             "No games\nNone found for %s. Update your assets.",
-            ami_tool_scene_generate_platform_label(app->generate_platform));
+            ami_tool_platforms[app->generate_platform].label);
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStatePlatformMenu);
         return;
@@ -220,7 +222,8 @@ typedef struct {
 } AmiToolGenerateNamePageContext;
 
 /* Case-insensitive substring match within the first length characters of name */
-static bool ami_tool_scene_generate_name_matches(const char* name, size_t length, const char* query) {
+static bool
+    ami_tool_scene_generate_name_matches(const char* name, size_t length, const char* query) {
     size_t query_length = strlen(query);
     for(size_t start = 0; start + query_length <= length; start++) {
         size_t i = 0;
@@ -235,10 +238,8 @@ static bool ami_tool_scene_generate_name_matches(const char* name, size_t length
     return false;
 }
 
-static bool ami_tool_scene_generate_name_page_callback(
-    void* context,
-    size_t line_index,
-    FuriString* line) {
+static bool
+    ami_tool_scene_generate_name_page_callback(void* context, size_t line_index, FuriString* line) {
     UNUSED(line_index);
     AmiToolGenerateNamePageContext* ctx = context;
     if(!ctx || furi_string_empty(line)) {
@@ -305,7 +306,8 @@ static bool ami_tool_scene_generate_load_name_page(AmiToolApp* app) {
         .total = 0,
     };
 
-    bool ok = ami_tool_iterate_lines(app->storage,
+    bool ok = ami_tool_iterate_lines(
+        app->storage,
         APP_ASSETS_PATH("amiibo_name.dat"),
         true,
         ami_tool_scene_generate_name_page_callback,
@@ -320,10 +322,8 @@ typedef struct {
     size_t remaining;
 } AmiToolGenerateNameFillContext;
 
-static bool ami_tool_scene_generate_fill_names_callback(
-    void* context,
-    size_t index,
-    FuriString* line) {
+static bool
+    ami_tool_scene_generate_fill_names_callback(void* context, size_t index, FuriString* line) {
     UNUSED(index);
     AmiToolGenerateNameFillContext* ctx = context;
     const char* raw = furi_string_get_cstr(line);
@@ -371,7 +371,8 @@ static bool ami_tool_scene_generate_fill_page_names(AmiToolApp* app) {
         .remaining = app->generate_page_entry_count,
     };
 
-    bool ok = ami_tool_iterate_lines(app->storage,
+    bool ok = ami_tool_iterate_lines(
+        app->storage,
         APP_ASSETS_PATH("amiibo.dat"),
         true,
         ami_tool_scene_generate_fill_names_callback,
@@ -531,9 +532,7 @@ static void ami_tool_scene_generate_show_name_menu(AmiToolApp* app) {
     ami_tool_generate_clear_amiibo_cache(app);
 
     if(!ami_tool_scene_generate_show_cached_amiibo_menu(app)) {
-        furi_string_set(
-            app->text_box_store,
-            "No names\nUpdate amiibo_name.dat and try again.");
+        furi_string_set(app->text_buffer, "No names\nUpdate amiibo_name.dat and try again.");
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStateRootMenu);
     }
@@ -577,9 +576,7 @@ static void ami_tool_scene_generate_show_search_results(AmiToolApp* app) {
 
     if(!ami_tool_scene_generate_show_cached_amiibo_menu(app)) {
         furi_string_printf(
-            app->text_box_store,
-            "No matches\nNo names contain \"%s\".",
-            app->search_query);
+            app->text_buffer, "No matches\nNo names contain \"%s\".", app->search_query);
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStateSearchInput);
     }
@@ -609,7 +606,7 @@ static void ami_tool_scene_generate_show_pinned_menu(AmiToolApp* app) {
 
     if(!ami_tool_scene_generate_show_cached_amiibo_menu(app)) {
         furi_string_set(
-            app->text_box_store,
+            app->text_buffer,
             "Nothing pinned yet\nOpen an Amiibo, then choose Pin under Actions.");
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStateRootMenu);
@@ -725,13 +722,11 @@ static void ami_tool_scene_generate_change_page(AmiToolApp* app, int direction) 
 
 static void ami_tool_scene_generate_show_amiibo_menu(AmiToolApp* app, size_t game_index) {
     FuriString* game_name = furi_string_alloc();
-    bool found = ami_tool_scene_generate_get_game_name(
-        app, app->generate_platform, game_index, game_name);
+    bool found =
+        ami_tool_scene_generate_get_game_name(app, app->generate_platform, game_index, game_name);
 
     if(!found) {
-        furi_string_printf(
-            app->text_box_store,
-            "Game not found\nGo back and choose it again.");
+        furi_string_printf(app->text_buffer, "Game not found\nGo back and choose it again.");
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStateGameList);
         furi_string_free(game_name);
@@ -745,9 +740,7 @@ static void ami_tool_scene_generate_show_amiibo_menu(AmiToolApp* app, size_t gam
     ami_tool_generate_clear_amiibo_cache(app);
 
     if(!ami_tool_scene_generate_show_cached_amiibo_menu(app)) {
-        furi_string_set(
-            app->text_box_store,
-            "Cannot load list\nUpdate your assets.");
+        furi_string_set(app->text_buffer, "Cannot load list\nUpdate your assets.");
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStateGameList);
         furi_string_free(game_name);
@@ -763,10 +756,8 @@ typedef struct {
     bool found;
 } AmiToolGenerateMappingContext;
 
-static bool ami_tool_scene_generate_mapping_callback(
-    void* context,
-    size_t index,
-    FuriString* line) {
+static bool
+    ami_tool_scene_generate_mapping_callback(void* context, size_t index, FuriString* line) {
     UNUSED(index);
     AmiToolGenerateMappingContext* ctx = context;
     const char* raw = furi_string_get_cstr(line);
@@ -791,11 +782,6 @@ static bool ami_tool_scene_generate_find_mapping_for_game(
     AmiToolGeneratePlatform platform,
     const FuriString* game_name,
     FuriString* out_ids) {
-    const char* path = ami_tool_scene_generate_platform_mapping_path(platform);
-    if(!path) {
-        return false;
-    }
-
     AmiToolGenerateMappingContext context = {
         .game_name = game_name,
         .result_ids = out_ids,
@@ -803,15 +789,18 @@ static bool ami_tool_scene_generate_find_mapping_for_game(
     };
 
     furi_string_reset(out_ids);
-    bool ok = ami_tool_iterate_lines(app->storage, path, true, ami_tool_scene_generate_mapping_callback, &context);
+    bool ok = ami_tool_iterate_lines(
+        app->storage,
+        ami_tool_platforms[platform].mapping_path,
+        true,
+        ami_tool_scene_generate_mapping_callback,
+        &context);
     return ok && context.found;
 }
 
 static void ami_tool_scene_generate_show_amiibo_placeholder(AmiToolApp* app, size_t amiibo_index) {
     if(amiibo_index >= app->generate_amiibo_count) {
-        furi_string_printf(
-            app->text_box_store,
-            "Unknown Amiibo\nGo back and choose again.");
+        furi_string_printf(app->text_buffer, "Unknown Amiibo\nGo back and choose again.");
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStateAmiiboList);
         return;
@@ -821,14 +810,11 @@ static void ami_tool_scene_generate_show_amiibo_placeholder(AmiToolApp* app, siz
 
     const size_t page_size = AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS;
     size_t target_offset = (amiibo_index / page_size) * page_size;
-    if(target_offset != app->generate_page_offset ||
-       amiibo_index < app->generate_page_offset ||
+    if(target_offset != app->generate_page_offset || amiibo_index < app->generate_page_offset ||
        amiibo_index >= (app->generate_page_offset + app->generate_page_entry_count)) {
         app->generate_page_offset = target_offset;
         if(!ami_tool_scene_generate_load_page_entries(app)) {
-            furi_string_set(
-                app->text_box_store,
-                "Cannot load data\nGo back and try again.");
+            furi_string_set(app->text_buffer, "Cannot load data\nGo back and try again.");
             ami_tool_scene_generate_commit_text_view(
                 app, AmiToolGenerateStateMessage, AmiToolGenerateStateAmiiboList);
             return;
@@ -837,9 +823,7 @@ static void ami_tool_scene_generate_show_amiibo_placeholder(AmiToolApp* app, siz
 
     size_t local_index = amiibo_index - app->generate_page_offset;
     if(local_index >= app->generate_page_entry_count) {
-        furi_string_set(
-            app->text_box_store,
-            "Cannot load data\nGo back and try again.");
+        furi_string_set(app->text_buffer, "Cannot load data\nGo back and try again.");
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStateAmiiboList);
         return;
@@ -847,8 +831,7 @@ static void ami_tool_scene_generate_show_amiibo_placeholder(AmiToolApp* app, siz
 
     FuriString* id_str = app->generate_page_ids[local_index];
     if(!id_str || furi_string_empty(id_str)) {
-        furi_string_set(
-            app->text_box_store, "No Amiibo ID\nGo back and choose another.");
+        furi_string_set(app->text_buffer, "No Amiibo ID\nGo back and choose another.");
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStateAmiiboList);
         return;
@@ -865,7 +848,7 @@ static void ami_tool_scene_generate_show_amiibo_placeholder(AmiToolApp* app, siz
     const char* error_message = "Unknown error";
     if(!ami_tool_info_build_dump(app, id_hex, &error_message)) {
         furi_string_printf(
-            app->text_box_store,
+            app->text_buffer,
             "Generation failed\n%s\nID: %s",
             error_message,
             id_hex[0] ? id_hex : "Unknown");
@@ -889,7 +872,7 @@ static void ami_tool_scene_generate_commit_text_view(
     AmiToolGenerateState return_state) {
     app->generate_state = state;
     app->generate_return_state = return_state;
-    ami_tool_ui_message(app, "Generate", furi_string_get_cstr(app->text_box_store));
+    ami_tool_ui_message(app, "Generate", furi_string_get_cstr(app->text_buffer));
 }
 
 static bool ami_tool_scene_generate_iterate_games(
@@ -897,29 +880,8 @@ static bool ami_tool_scene_generate_iterate_games(
     AmiToolGeneratePlatform platform,
     AmiToolLineCallback callback,
     void* context) {
-    const char* path = NULL;
-    switch(platform) {
-    case AmiToolGeneratePlatform3DS:
-        path = APP_ASSETS_PATH("game_3ds.dat");
-        break;
-    case AmiToolGeneratePlatformWiiU:
-        path = APP_ASSETS_PATH("game_wiiu.dat");
-        break;
-    case AmiToolGeneratePlatformSwitch:
-        path = APP_ASSETS_PATH("game_switch.dat");
-        break;
-    case AmiToolGeneratePlatformSwitch2:
-        path = APP_ASSETS_PATH("game_switch2.dat");
-        break;
-    default:
-        break;
-    }
-
-    if(!path) {
-        return false;
-    }
-
-    return ami_tool_iterate_lines(app->storage, path, true, callback, context);
+    return ami_tool_iterate_lines(
+        app->storage, ami_tool_platforms[platform].games_path, true, callback, context);
 }
 
 static bool ami_tool_scene_generate_get_game_name(
@@ -938,36 +900,6 @@ static bool ami_tool_scene_generate_get_game_name(
         app, platform, ami_tool_scene_generate_find_game_callback, &context);
 
     return file_ok && context.found;
-}
-
-static const char* ami_tool_scene_generate_platform_label(AmiToolGeneratePlatform platform) {
-    switch(platform) {
-    case AmiToolGeneratePlatform3DS:
-        return "3DS";
-    case AmiToolGeneratePlatformWiiU:
-        return "Wii U";
-    case AmiToolGeneratePlatformSwitch:
-        return "Switch";
-    case AmiToolGeneratePlatformSwitch2:
-        return "Switch 2";
-    default:
-        return "Unknown";
-    }
-}
-
-static const char* ami_tool_scene_generate_platform_mapping_path(AmiToolGeneratePlatform platform) {
-    switch(platform) {
-    case AmiToolGeneratePlatform3DS:
-        return APP_ASSETS_PATH("game_3ds_mapping.dat");
-    case AmiToolGeneratePlatformWiiU:
-        return APP_ASSETS_PATH("game_wiiu_mapping.dat");
-    case AmiToolGeneratePlatformSwitch:
-        return APP_ASSETS_PATH("game_switch_mapping.dat");
-    case AmiToolGeneratePlatformSwitch2:
-        return APP_ASSETS_PATH("game_switch2_mapping.dat");
-    default:
-        return NULL;
-    }
 }
 
 static void ami_tool_scene_generate_submenu_callback(void* context, uint32_t index) {
@@ -1048,6 +980,11 @@ static void ami_tool_scene_generate_return_to_state(AmiToolApp* app, AmiToolGene
 
 void ami_tool_scene_generate_on_enter(void* context) {
     AmiToolApp* app = context;
+    for(size_t i = 0; i < AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS; i++) {
+        app->generate_page_names[i] = furi_string_alloc();
+        app->generate_page_ids[i] = furi_string_alloc();
+    }
+    app->generate_selected_game = furi_string_alloc();
     ami_tool_scene_generate_show_root_menu(app);
 }
 
@@ -1086,16 +1023,16 @@ bool ami_tool_scene_generate_on_event(void* context, SceneManagerEvent event) {
         case AmiToolGenerateStatePlatformMenu:
             ami_tool_scene_generate_show_root_menu(app);
             return true;
-    case AmiToolGenerateStateGameList:
-        ami_tool_scene_generate_show_platform_menu(app);
-        return true;
-    case AmiToolGenerateStateAmiiboList:
-        if(app->generate_list_source != AmiToolGenerateListSourceGame) {
-            ami_tool_scene_generate_show_root_menu(app);
-        } else {
-            ami_tool_scene_generate_show_games_menu(app);
-        }
-        return true;
+        case AmiToolGenerateStateGameList:
+            ami_tool_scene_generate_show_platform_menu(app);
+            return true;
+        case AmiToolGenerateStateAmiiboList:
+            if(app->generate_list_source != AmiToolGenerateListSourceGame) {
+                ami_tool_scene_generate_show_root_menu(app);
+            } else {
+                ami_tool_scene_generate_show_games_menu(app);
+            }
+            return true;
         case AmiToolGenerateStateAmiiboPlaceholder:
         case AmiToolGenerateStateMessage:
             ami_tool_scene_generate_return_to_state(app, app->generate_return_state);
@@ -1114,9 +1051,13 @@ void ami_tool_scene_generate_on_exit(void* context) {
     app->generate_return_state = AmiToolGenerateStateRootMenu;
     app->generate_game_count = 0;
     ami_tool_generate_clear_amiibo_cache(app);
-    ami_tool_scene_generate_clear_selected_game(app);
     ami_tool_info_stop_emulation(app);
     ami_tool_info_abort_write(app);
+    for(size_t i = 0; i < AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS; i++) {
+        furi_string_free(app->generate_page_names[i]);
+        furi_string_free(app->generate_page_ids[i]);
+    }
+    furi_string_free(app->generate_selected_game);
     if(app->text_input) {
         view_dispatcher_remove_view(app->view_dispatcher, AmiToolViewTextInput);
         text_input_free(app->text_input);

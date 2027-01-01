@@ -9,11 +9,8 @@
 
 static void ami_tool_scene_read_reset_result(AmiToolApp* app) {
     furi_assert(app);
-    app->read_result.type = AmiToolReadResultNone;
     app->read_result.error = MfUltralightErrorNone;
     app->read_result.tag_type = MfUltralightTypeOrigin;
-    app->read_result.uid_len = 0;
-    memset(app->read_result.uid, 0, sizeof(app->read_result.uid));
     app->tag_data_valid = false;
     memset(&app->tag_password, 0, sizeof(app->tag_password));
     app->tag_password_valid = false;
@@ -24,23 +21,6 @@ static void ami_tool_scene_read_stop_thread(AmiToolApp* app) {
         furi_thread_join(app->read_thread);
         furi_thread_free(app->read_thread);
         app->read_thread = NULL;
-    }
-}
-
-static const char* ami_tool_scene_read_error_to_string(MfUltralightError error) {
-    switch(error) {
-    case MfUltralightErrorNone:
-        return "No error";
-    case MfUltralightErrorNotPresent:
-        return "Tag lost during read.";
-    case MfUltralightErrorProtocol:
-        return "Protocol error while reading.";
-    case MfUltralightErrorAuth:
-        return "Authentication failed.";
-    case MfUltralightErrorTimeout:
-        return "Timed out waiting for tag.";
-    default:
-        return "Unknown read error.";
     }
 }
 
@@ -82,11 +62,11 @@ static void ami_tool_scene_read_show_waiting(AmiToolApp* app) {
 
 static void ami_tool_scene_read_show_wrong_type(AmiToolApp* app) {
     furi_string_printf(
-        app->text_box_store,
+        app->text_buffer,
         "This is %s. An NTAG215 is needed.",
         ami_tool_scene_read_type_to_string(app->read_result.tag_type));
     ami_tool_ui_status(
-        app, "Read", "Wrong tag", furi_string_get_cstr(app->text_box_store), "OK: scan again");
+        app, "Read", "Wrong tag", furi_string_get_cstr(app->text_buffer), "OK: scan again");
     ami_tool_screen_set_ok(app->screen, AmiToolEventReadRetry);
 }
 
@@ -95,13 +75,12 @@ static void ami_tool_scene_read_show_error(AmiToolApp* app) {
         app,
         "Read",
         "Read failed",
-        ami_tool_scene_read_error_to_string(app->read_result.error),
+        ami_tool_nfc_error_to_string(app->read_result.error),
         "OK: scan again");
     ami_tool_screen_set_ok(app->screen, AmiToolEventReadRetry);
 }
 
 static int32_t ami_tool_scene_read_worker(void* context);
-static void ami_tool_scene_read_show_info(AmiToolApp* app);
 
 static void ami_tool_scene_read_start_worker(AmiToolApp* app) {
     if(app->read_thread) {
@@ -130,70 +109,33 @@ static int32_t ami_tool_scene_read_worker(void* context) {
             continue;
         }
 
-        AmiToolReadResult result = {
-            .type = AmiToolReadResultError,
-            .error = error,
-            .tag_type = MfUltralightTypeOrigin,
-            .uid_len = 0,
-        };
-
+        app->read_result.error = error;
         AmiToolCustomEvent event = AmiToolEventReadError;
 
         if(error == MfUltralightErrorNone) {
-            waiting_for_tag = false;
-            const uint8_t* uid = mf_ultralight_get_uid(data, &result.uid_len);
-            if(uid && result.uid_len > 0) {
-                if(result.uid_len > sizeof(result.uid)) {
-                    result.uid_len = sizeof(result.uid);
-                }
-                memcpy(result.uid, uid, result.uid_len);
-            }
-            result.tag_type = data->type;
-
+            app->read_result.tag_type = data->type;
             if(data->type != MfUltralightTypeNTAG215) {
-                result.type = AmiToolReadResultWrongType;
                 event = AmiToolEventReadWrongType;
             } else {
-                if(app->tag_data) {
-                    mf_ultralight_copy(app->tag_data, data);
-                    app->tag_data_valid = true;
-                    if(app->tag_data->pages_total > 0) {
-                        size_t pack_page = app->tag_data->pages_total - 1;
-                        memcpy(
-                            app->tag_pack,
-                            app->tag_data->page[pack_page].data,
-                            sizeof(app->tag_pack));
-                        app->tag_pack_valid = true;
-                    }
-                }
-                ami_tool_store_uid(app, result.uid, result.uid_len);
-
-                if(ami_tool_compute_password_from_uid(
-                       uid, result.uid_len, &app->tag_password)) {
-                    app->tag_password_valid = true;
-                } else {
-                    app->tag_password_valid = false;
-                    memset(&app->tag_password, 0, sizeof(app->tag_password));
-                }
-
-                ami_tool_restore_hidden_pages(app);
-
-                result.type = AmiToolReadResultSuccess;
-                result.error = MfUltralightErrorNone;
+                mf_ultralight_copy(app->tag_data, data);
+                app->tag_data_valid = true;
+                ami_tool_cache_loaded_tag(app);
                 event = AmiToolEventReadSuccess;
             }
-        } else {
-            result.type = AmiToolReadResultError;
-            event = AmiToolEventReadError;
         }
 
-        app->read_result = result;
         view_dispatcher_send_custom_event(app->view_dispatcher, event);
         break;
     }
 
     mf_ultralight_free(data);
     return 0;
+}
+
+static void ami_tool_scene_read_show_info(AmiToolApp* app) {
+    char id_hex[17] = {0};
+    bool has_id = ami_tool_extract_amiibo_id(app->tag_data, id_hex, sizeof(id_hex));
+    ami_tool_info_show_page(app, has_id ? id_hex : NULL, true);
 }
 
 void ami_tool_scene_read_on_enter(void* context) {
@@ -259,10 +201,4 @@ void ami_tool_scene_read_on_exit(void* context) {
     ami_tool_info_abort_write(app);
     app->info_actions_visible = false;
     app->info_action_message_visible = false;
-}
-static void ami_tool_scene_read_show_info(AmiToolApp* app) {
-    char id_hex[17] = {0};
-    bool has_id =
-        ami_tool_extract_amiibo_id(app->tag_data_valid ? app->tag_data : NULL, id_hex, sizeof(id_hex));
-    ami_tool_info_show_page(app, has_id ? id_hex : NULL, true);
 }

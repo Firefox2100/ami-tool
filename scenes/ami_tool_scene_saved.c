@@ -204,26 +204,16 @@ static void ami_tool_scene_saved_show_confirm(AmiToolApp* app) {
     if(!app->saved_index || app->saved_selected >= app->saved_index->count) return;
 
     furi_string_printf(
-        app->text_box_store,
-        "%s",
-        app->saved_index->entries[app->saved_selected].file);
+        app->text_buffer, "%s", app->saved_index->entries[app->saved_selected].file);
 
     widget_reset(app->info_widget);
     ami_tool_ui_info(app, "Delete this file?", NULL);
     widget_add_text_scroll_element(
-        app->info_widget, 2, 14, 124, 37, furi_string_get_cstr(app->text_box_store));
+        app->info_widget, 2, 14, 124, 37, furi_string_get_cstr(app->text_buffer));
     widget_add_button_element(
-        app->info_widget,
-        GuiButtonTypeLeft,
-        "Cancel",
-        ami_tool_scene_saved_confirm_callback,
-        app);
+        app->info_widget, GuiButtonTypeLeft, "Cancel", ami_tool_scene_saved_confirm_callback, app);
     widget_add_button_element(
-        app->info_widget,
-        GuiButtonTypeRight,
-        "Delete",
-        ami_tool_scene_saved_confirm_callback,
-        app);
+        app->info_widget, GuiButtonTypeRight, "Delete", ami_tool_scene_saved_confirm_callback, app);
 
     app->saved_confirm_visible = true;
     app->info_actions_visible = false;
@@ -263,31 +253,7 @@ static bool ami_tool_scene_saved_load_entry(AmiToolApp* app, size_t position) {
         }
         mf_ultralight_copy(app->tag_data, data);
         app->tag_data_valid = true;
-        if(app->tag_data->pages_total > 0) {
-            size_t pack_page = app->tag_data->pages_total - 1;
-            memcpy(
-                app->tag_pack,
-                app->tag_data->page[pack_page].data,
-                sizeof(app->tag_pack));
-            app->tag_pack_valid = true;
-        }
-
-        size_t uid_len = 0;
-        const uint8_t* uid = mf_ultralight_get_uid(app->tag_data, &uid_len);
-        if(uid && uid_len > 0) {
-            ami_tool_store_uid(app, uid, uid_len);
-            if(ami_tool_compute_password_from_uid(uid, uid_len, &app->tag_password)) {
-                app->tag_password_valid = true;
-            } else {
-                app->tag_password_valid = false;
-                memset(&app->tag_password, 0, sizeof(app->tag_password));
-            }
-        } else {
-            app->tag_password_valid = false;
-            memset(&app->tag_password, 0, sizeof(app->tag_password));
-        }
-
-        ami_tool_restore_hidden_pages(app);
+        ami_tool_cache_loaded_tag(app);
         amiibo_configure_rf_interface(app->tag_data);
         char id_hex[AMI_TOOL_PIN_ID_LEN + 1];
         snprintf(
@@ -316,7 +282,7 @@ static void ami_tool_scene_saved_submenu_callback(void* context, uint32_t index)
         ami_tool_scene_saved_change_page(app, 1);
     } else if(!ami_tool_scene_saved_load_entry(app, index)) {
         ami_tool_scene_saved_show_message(
-            app, "Unable to load Amiibo file.\nCheck the NFC file and try again.");
+            app, "Cannot open file\nCheck the NFC file and try again.");
     }
 }
 

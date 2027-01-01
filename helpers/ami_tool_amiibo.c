@@ -1,4 +1,7 @@
-#include "../ami_tool_i.h"
+#include "ami_tool_amiibo.h"
+
+#include <furi.h>
+#include <furi_hal_random.h>
 
 #include <stdbool.h>
 #include <mbedtls/md.h>
@@ -7,31 +10,31 @@
 #include <stdlib.h>
 #include <nfc/protocols/iso14443_3a/iso14443_3a.h>
 
-#define AMIIBO_PAGE_COUNT (135U)
-#define AMIIBO_TOTAL_BYTES (AMIIBO_PAGE_COUNT * MF_ULTRALIGHT_PAGE_SIZE)
-#define AMIIBO_OFFSET_CAPABILITY (0x0CU)
-#define AMIIBO_OFFSET_FIXED_A5 (0x10U)
+#define AMIIBO_PAGE_COUNT           (135U)
+#define AMIIBO_TOTAL_BYTES          (AMIIBO_PAGE_COUNT * MF_ULTRALIGHT_PAGE_SIZE)
+#define AMIIBO_OFFSET_CAPABILITY    (0x0CU)
+#define AMIIBO_OFFSET_FIXED_A5      (0x10U)
 #define AMIIBO_OFFSET_WRITE_COUNTER (0x11U)
-#define AMIIBO_WRITE_COUNTER_SIZE (2U)
-#define AMIIBO_OFFSET_TAG_CONFIG (0x14U)
-#define AMIIBO_TAG_CONFIG_SIZE (32U)
-#define AMIIBO_OFFSET_TAG_HASH (0x34U)
-#define AMIIBO_HASH_SIZE (32U)
-#define AMIIBO_OFFSET_MODEL_INFO (0x54U)
-#define AMIIBO_MODEL_INFO_SIZE (12U)
-#define AMIIBO_OFFSET_KEYGEN_SALT (0x60U)
-#define AMIIBO_KEYGEN_SALT_SIZE (32U)
-#define AMIIBO_OFFSET_DATA_HASH (0x80U)
-#define AMIIBO_OFFSET_APP_DATA (0xA0U)
-#define AMIIBO_APP_DATA_SIZE (360U)
-#define AMIIBO_OFFSET_AUTH_MAGIC (0x218U)
-#define AMIIBO_AUTH_MAGIC_SIZE (2U)
-#define AMIIBO_OFFSET_DYNAMIC_LOCK (0x208U)
-#define AMIIBO_OFFSET_RESERVED (0x20BU)
-#define AMIIBO_OFFSET_CONFIG (0x20CU)
-#define AMIIBO_CONFIG_SIZE (16U)
-#define AMIIBO_SIGNING_BUFFER_SIZE (480U)
-#define AMIIBO_MAX_SEED_SIZE (480U)
+#define AMIIBO_WRITE_COUNTER_SIZE   (2U)
+#define AMIIBO_OFFSET_TAG_CONFIG    (0x14U)
+#define AMIIBO_TAG_CONFIG_SIZE      (32U)
+#define AMIIBO_OFFSET_TAG_HASH      (0x34U)
+#define AMIIBO_HASH_SIZE            (32U)
+#define AMIIBO_OFFSET_MODEL_INFO    (0x54U)
+#define AMIIBO_MODEL_INFO_SIZE      (12U)
+#define AMIIBO_OFFSET_KEYGEN_SALT   (0x60U)
+#define AMIIBO_KEYGEN_SALT_SIZE     (32U)
+#define AMIIBO_OFFSET_DATA_HASH     (0x80U)
+#define AMIIBO_OFFSET_APP_DATA      (0xA0U)
+#define AMIIBO_APP_DATA_SIZE        (360U)
+#define AMIIBO_OFFSET_AUTH_MAGIC    (0x218U)
+#define AMIIBO_AUTH_MAGIC_SIZE      (2U)
+#define AMIIBO_OFFSET_DYNAMIC_LOCK  (0x208U)
+#define AMIIBO_OFFSET_RESERVED      (0x20BU)
+#define AMIIBO_OFFSET_CONFIG        (0x20CU)
+#define AMIIBO_CONFIG_SIZE          (16U)
+#define AMIIBO_SIGNING_BUFFER_SIZE  (480U)
+#define AMIIBO_MAX_SEED_SIZE        (480U)
 
 static const uint8_t amiibo_ntag215_atqa[2] = {0x44, 0x00};
 static const uint8_t amiibo_ntag215_sak = 0x00;
@@ -45,7 +48,7 @@ static const MfUltralightVersion amiibo_ntag215_version = {
     .storage_size = 0x11,
     .protocol_type = 0x03,
 };
-static const uint8_t amiibo_ntag215_signature[NTAG_SIGNATURE_SIZE] = {0};
+static const uint8_t amiibo_ntag215_signature[MF_ULTRALIGHT_SIGNATURE_SIZE] = {0};
 
 static void amiibo_apply_ntag215_metadata(MfUltralightData* tag_data) {
     if(!tag_data) {
@@ -164,22 +167,14 @@ static bool amiibo_derive_step(
 }
 
 static RfidxStatus amiibo_randomize_uid(uint8_t* raw) {
-    if(!raw) return RFIDX_ARGUMENT_ERROR;
+    if(!raw) return RfidxStatusArgumentError;
 
-    uint8_t uid[7];
-    uid[0] = 0x04;
-    uint8_t buffer[6];
-    furi_hal_random_fill_buf(buffer, sizeof(buffer));
-
-    uid[1] = buffer[0];
-    uid[2] = buffer[1];
-
-    for(size_t i = 0; i < 4; i++) {
-        uid[3 + i] = buffer[i + 2];
-    }
+    /* 0x04 is NXP's manufacturer code; the rest is random */
+    uint8_t uid[7] = {0x04};
+    furi_hal_random_fill_buf(uid + 1, sizeof(uid) - 1);
     amiibo_apply_uid_bytes(raw, uid);
 
-    return RFIDX_OK;
+    return RfidxStatusOk;
 }
 
 static void amiibo_calculate_password(const uint8_t* manufacturer, uint8_t* password_out) {
@@ -211,20 +206,20 @@ RfidxStatus amiibo_derive_key(
     const MfUltralightData* tag_data,
     DerivedKey* derived_key) {
     if(!input_key || !tag_data || !derived_key) {
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
     if(!amiibo_has_full_dump(tag_data)) {
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
     if((input_key->magicBytesSize != 14U) && (input_key->magicBytesSize != 16U)) {
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
 
     const uint8_t* raw = amiibo_bytes_const(tag_data);
 
     uint8_t* prepared_seed = malloc(AMIIBO_MAX_SEED_SIZE);
     if(!prepared_seed) {
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
     memset(prepared_seed, 0, AMIIBO_MAX_SEED_SIZE);
     size_t type_len = amiibo_strnlen_safe(input_key->typeString, sizeof(input_key->typeString));
@@ -254,7 +249,7 @@ RfidxStatus amiibo_derive_key(
     uint8_t* buffer = malloc(sizeof(uint16_t) + AMIIBO_MAX_SEED_SIZE);
     if(!buffer) {
         free(prepared_seed);
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
     memset(buffer, 0, sizeof(uint16_t) + AMIIBO_MAX_SEED_SIZE);
     memcpy(buffer + sizeof(uint16_t), prepared_seed, prepared_seed_size);
@@ -267,13 +262,14 @@ RfidxStatus amiibo_derive_key(
         free(buffer);
         free(prepared_seed);
         mbedtls_md_free(&hmac_context);
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
-    if(mbedtls_md_hmac_starts(&hmac_context, input_key->hmacKey, sizeof(input_key->hmacKey)) != 0) {
+    if(mbedtls_md_hmac_starts(&hmac_context, input_key->hmacKey, sizeof(input_key->hmacKey)) !=
+       0) {
         mbedtls_md_free(&hmac_context);
         free(buffer);
         free(prepared_seed);
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
 
     size_t remaining = sizeof(DerivedKey);
@@ -281,19 +277,19 @@ RfidxStatus amiibo_derive_key(
     bool used = false;
     uint16_t iteration = 0;
 
-    RfidxStatus result = RFIDX_OK;
+    RfidxStatus result = RfidxStatusOk;
     while(remaining > 0) {
         if(remaining < 32U) {
             uint8_t temp[32];
             if(!amiibo_derive_step(&used, &iteration, buffer, buffer_size, &hmac_context, temp)) {
-                result = RFIDX_ARGUMENT_ERROR;
+                result = RfidxStatusArgumentError;
                 break;
             }
             memcpy(out, temp, remaining);
             remaining = 0;
         } else {
             if(!amiibo_derive_step(&used, &iteration, buffer, buffer_size, &hmac_context, out)) {
-                result = RFIDX_ARGUMENT_ERROR;
+                result = RfidxStatusArgumentError;
                 break;
             }
             out += 32;
@@ -310,10 +306,10 @@ RfidxStatus amiibo_derive_key(
 
 RfidxStatus amiibo_cipher(const DerivedKey* data_key, MfUltralightData* tag_data) {
     if(!data_key || !tag_data) {
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
     if(!amiibo_has_full_dump(tag_data)) {
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
 
     uint8_t* raw = amiibo_bytes(tag_data);
@@ -324,7 +320,7 @@ RfidxStatus amiibo_cipher(const DerivedKey* data_key, MfUltralightData* tag_data
     mbedtls_aes_init(&aes);
     if(mbedtls_aes_setkey_enc(&aes, data_key->aesKey, 128) != 0) {
         mbedtls_aes_free(&aes);
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
 
     uint8_t nonce_counter[16] = {0};
@@ -338,30 +334,36 @@ RfidxStatus amiibo_cipher(const DerivedKey* data_key, MfUltralightData* tag_data
         &aes, AMIIBO_TAG_CONFIG_SIZE, &nc_offset, nonce_counter, stream_block, tag_cfg, tag_cfg);
     if(result == 0) {
         result = mbedtls_aes_crypt_ctr(
-            &aes, AMIIBO_APP_DATA_SIZE, &nc_offset, nonce_counter, stream_block, app_data, app_data);
+            &aes,
+            AMIIBO_APP_DATA_SIZE,
+            &nc_offset,
+            nonce_counter,
+            stream_block,
+            app_data,
+            app_data);
     }
 
     mbedtls_aes_free(&aes);
 
-    return result == 0 ? RFIDX_OK : RFIDX_ARGUMENT_ERROR;
+    return result == 0 ? RfidxStatusOk : RfidxStatusArgumentError;
 }
 
-RfidxStatus amiibo_generate_signature(
+static RfidxStatus amiibo_generate_signature(
     const DerivedKey* tag_key,
     const DerivedKey* data_key,
     const MfUltralightData* tag_data,
     uint8_t* tag_hash,
     uint8_t* data_hash) {
     if(!tag_key || !data_key || !tag_data || !tag_hash || !data_hash) {
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
     if(!amiibo_has_full_dump(tag_data)) {
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
 
     uint8_t* signing_buffer = malloc(AMIIBO_SIGNING_BUFFER_SIZE);
     if(!signing_buffer) {
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
     memset(signing_buffer, 0, AMIIBO_SIGNING_BUFFER_SIZE);
     const uint8_t* raw = amiibo_bytes_const(tag_data);
@@ -373,53 +375,33 @@ RfidxStatus amiibo_generate_signature(
     memcpy(signing_buffer + 448, raw + AMIIBO_OFFSET_KEYGEN_SALT, AMIIBO_KEYGEN_SALT_SIZE);
 
     const mbedtls_md_info_t* md_info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
-    if(!md_info ||
-       mbedtls_md_hmac(
-           md_info, tag_key->hmacKey, sizeof(tag_key->hmacKey), signing_buffer + 428, 52, tag_hash) !=
-           0) {
+    if(!md_info || mbedtls_md_hmac(
+                       md_info,
+                       tag_key->hmacKey,
+                       sizeof(tag_key->hmacKey),
+                       signing_buffer + 428,
+                       52,
+                       tag_hash) != 0) {
         free(signing_buffer);
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
 
     memcpy(signing_buffer + 396, tag_hash, AMIIBO_HASH_SIZE);
 
     if(mbedtls_md_hmac(
-           md_info, data_key->hmacKey, sizeof(data_key->hmacKey), signing_buffer + 1, 479, data_hash) !=
-       0) {
+           md_info,
+           data_key->hmacKey,
+           sizeof(data_key->hmacKey),
+           signing_buffer + 1,
+           479,
+           data_hash) != 0) {
         free(signing_buffer);
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
 
     free(signing_buffer);
 
-    return RFIDX_OK;
-}
-
-RfidxStatus amiibo_validate_signature(
-    const DerivedKey* tag_key,
-    const DerivedKey* data_key,
-    const MfUltralightData* tag_data) {
-    if(!tag_key || !data_key || !tag_data) {
-        return RFIDX_ARGUMENT_ERROR;
-    }
-    uint8_t tag_hash[AMIIBO_HASH_SIZE];
-    uint8_t data_hash[AMIIBO_HASH_SIZE];
-
-    RfidxStatus status =
-        amiibo_generate_signature(tag_key, data_key, tag_data, tag_hash, data_hash);
-    if(status != RFIDX_OK) {
-        return status;
-    }
-
-    const uint8_t* raw = amiibo_bytes_const(tag_data);
-    if(memcmp(tag_hash, raw + AMIIBO_OFFSET_TAG_HASH, AMIIBO_HASH_SIZE) != 0) {
-        return RFIDX_AMIIBO_HMAC_VALIDATION_ERROR;
-    }
-    if(memcmp(data_hash, raw + AMIIBO_OFFSET_DATA_HASH, AMIIBO_HASH_SIZE) != 0) {
-        return RFIDX_AMIIBO_HMAC_VALIDATION_ERROR;
-    }
-
-    return RFIDX_OK;
+    return RfidxStatusOk;
 }
 
 RfidxStatus amiibo_sign_payload(
@@ -427,14 +409,14 @@ RfidxStatus amiibo_sign_payload(
     const DerivedKey* data_key,
     MfUltralightData* tag_data) {
     if(!tag_key || !data_key || !tag_data) {
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
     uint8_t tag_hash[AMIIBO_HASH_SIZE];
     uint8_t data_hash[AMIIBO_HASH_SIZE];
 
     RfidxStatus status =
         amiibo_generate_signature(tag_key, data_key, tag_data, tag_hash, data_hash);
-    if(status != RFIDX_OK) {
+    if(status != RfidxStatusOk) {
         return status;
     }
 
@@ -442,15 +424,15 @@ RfidxStatus amiibo_sign_payload(
     memcpy(raw + AMIIBO_OFFSET_TAG_HASH, tag_hash, AMIIBO_HASH_SIZE);
     memcpy(raw + AMIIBO_OFFSET_DATA_HASH, data_hash, AMIIBO_HASH_SIZE);
 
-    return RFIDX_OK;
+    return RfidxStatusOk;
 }
 
-RfidxStatus amiibo_format_dump(MfUltralightData* tag_data, Ntag21xMetadataHeader* header) {
+static RfidxStatus amiibo_format_dump(MfUltralightData* tag_data) {
     if(!tag_data) {
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
     if(!amiibo_has_full_dump(tag_data)) {
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
 
     uint8_t* raw = amiibo_bytes(tag_data);
@@ -484,56 +466,46 @@ RfidxStatus amiibo_format_dump(MfUltralightData* tag_data, Ntag21xMetadataHeader
 
     amiibo_apply_ntag215_metadata(tag_data);
 
-    if(header) {
-        memset(header, 0, sizeof(*header));
-        static const uint8_t version[8] = {0x00, 0x04, 0x04, 0x02, 0x01, 0x00, 0x11, 0x03};
-        memcpy(header->version, version, sizeof(version));
-        header->memory_max = 134;
-    }
-
-    return RFIDX_OK;
+    return RfidxStatusOk;
 }
 
 RfidxStatus amiibo_change_uid(MfUltralightData* tag_data) {
     if(!tag_data) {
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
     if(!amiibo_has_full_dump(tag_data)) {
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
 
     uint8_t* raw = amiibo_bytes(tag_data);
     RfidxStatus status = amiibo_randomize_uid(raw);
-    if(status != RFIDX_OK) {
+    if(status != RfidxStatusOk) {
         return status;
     }
 
     amiibo_finalize_uid_update(tag_data);
 
-    return RFIDX_OK;
+    return RfidxStatusOk;
 }
 
 RfidxStatus amiibo_set_uid(MfUltralightData* tag_data, const uint8_t* uid, size_t uid_len) {
     if(!tag_data || !uid || uid_len < 7) {
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
     if(!amiibo_has_full_dump(tag_data)) {
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
 
     uint8_t* raw = amiibo_bytes(tag_data);
     amiibo_apply_uid_bytes(raw, uid);
     amiibo_finalize_uid_update(tag_data);
 
-    return RFIDX_OK;
+    return RfidxStatusOk;
 }
 
-RfidxStatus amiibo_generate(
-    const uint8_t* uuid,
-    MfUltralightData* tag_data,
-    Ntag21xMetadataHeader* header) {
-    if(!uuid || !tag_data || !header) {
-        return RFIDX_ARGUMENT_ERROR;
+RfidxStatus amiibo_generate(const uint8_t* uuid, MfUltralightData* tag_data) {
+    if(!uuid || !tag_data) {
+        return RfidxStatusArgumentError;
     }
 
     mf_ultralight_reset(tag_data);
@@ -545,27 +517,26 @@ RfidxStatus amiibo_generate(
     memset(raw, 0, AMIIBO_TOTAL_BYTES);
 
     furi_hal_random_fill_buf(raw + AMIIBO_OFFSET_KEYGEN_SALT, AMIIBO_KEYGEN_SALT_SIZE);
-    memset(raw + AMIIBO_OFFSET_MODEL_INFO, 0, AMIIBO_MODEL_INFO_SIZE);
     memcpy(raw + AMIIBO_OFFSET_MODEL_INFO, uuid, 8);
 
     RfidxStatus status = amiibo_randomize_uid(raw);
-    if(status != RFIDX_OK) {
+    if(status != RfidxStatusOk) {
         return status;
     }
 
-    status = amiibo_format_dump(tag_data, header);
-    if(status != RFIDX_OK) {
+    status = amiibo_format_dump(tag_data);
+    if(status != RfidxStatusOk) {
         return status;
     }
 
     amiibo_configure_rf_interface(tag_data);
 
-    return RFIDX_OK;
+    return RfidxStatusOk;
 }
 
 RfidxStatus amiibo_prepare_blank_tag(MfUltralightData* tag_data) {
     if(!tag_data) {
-        return RFIDX_ARGUMENT_ERROR;
+        return RfidxStatusArgumentError;
     }
 
     mf_ultralight_reset(tag_data);
@@ -590,12 +561,11 @@ RfidxStatus amiibo_prepare_blank_tag(MfUltralightData* tag_data) {
     raw[AMIIBO_OFFSET_RESERVED] = 0x00;
 
     RfidxStatus status = amiibo_randomize_uid(raw);
-    if(status != RFIDX_OK) {
+    if(status != RfidxStatusOk) {
         return status;
     }
 
-    MfUltralightConfigPages* config =
-        (MfUltralightConfigPages*)(raw + AMIIBO_OFFSET_CONFIG);
+    MfUltralightConfigPages* config = (MfUltralightConfigPages*)(raw + AMIIBO_OFFSET_CONFIG);
     memset(config, 0, sizeof(*config));
     config->mirror.value = 0x04;
     config->rfui1 = 0x00;
@@ -615,5 +585,5 @@ RfidxStatus amiibo_prepare_blank_tag(MfUltralightData* tag_data) {
 
     amiibo_configure_rf_interface(tag_data);
 
-    return RFIDX_OK;
+    return RfidxStatusOk;
 }

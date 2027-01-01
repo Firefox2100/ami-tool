@@ -1,6 +1,8 @@
 # BLE Protocol for AmiTool
 
-This document describes the Bluetooth Low Energy (BLE) protocol used by AmiTool to communicate with a host device.
+This document describes the Bluetooth Low Energy (BLE) protocol used by AmiTool to communicate with a host device. For using it with an existing app, see the [Bluetooth guide](Bluetooth.md).
+
+All values are hexadecimal bytes. The implementation is in `helpers/ble_nus.c` (the service) and `helpers/ami_tool_bt_protocol.c` (the messages).
 
 ## Service
 
@@ -14,7 +16,7 @@ Opening **Bluetooth** in AmiTool replaces the Flipper's own BLE profile with the
 
 The device advertises as `Pixl ` (with the trailing space) and needs no pairing. Do not pair it from the host's Bluetooth settings: requests to pair are ignored. The 128 bit service UUID leaves room for only five characters of name.
 
-Each write is one message. Wait for the reply before sending the next one.
+Each write is one message of up to 244 bytes. Replies are up to 32 bytes. Wait for the reply before sending the next message. A message that matches no protocol gets no reply.
 
 ## AmiTool commands
 
@@ -51,6 +53,7 @@ A frame is `02, length, payload, checksum, 03`. The checksum is the XOR of the l
 
 Frames are numbered from 0. The dump is emulated after the frame marked last. A reply payload of `01` means an error.
 
-## TagMo
+## Limits
 
-Open **Bluetooth** on the Flipper, then TagMo's Bluetooth menu. TagMo picks Pixl.js from the name. AmiLoop can be chosen from its device type list instead.
+- A dump is held in memory only; nothing is saved to the SD card.
+- A disconnect drops an unfinished upload. A tag already being emulated stays up.

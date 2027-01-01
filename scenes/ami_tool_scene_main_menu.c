@@ -1,15 +1,5 @@
 #include "ami_tool_i.h"
 
-/* Local indexes for submenu items */
-typedef enum {
-    AmiToolMainMenuIndexRead,
-    AmiToolMainMenuIndexGenerate,
-    AmiToolMainMenuIndexAmiiboLink,
-    AmiToolMainMenuIndexSaved,
-    AmiToolMainMenuIndexBluetooth,
-    AmiToolMainMenuIndexExit,
-} AmiToolMainMenuIndex;
-
 static void ami_tool_scene_main_menu_show_error(AmiToolApp* app, const char* message) {
     furi_assert(app);
     ami_tool_ui_message(app, "AmiTool", message ? message : "Unknown error");
@@ -28,47 +18,42 @@ static bool ami_tool_scene_main_menu_require_key(AmiToolApp* app) {
     case AmiToolRetailKeyStatusOk:
         return true;
     case AmiToolRetailKeyStatusNotFound:
-        ami_tool_scene_main_menu_show_error(app, "Key file missing\nCopy key_retail.bin into the apps_data/ami_tool folder");
+        ami_tool_scene_main_menu_show_error(
+            app, "Key file missing\nCopy key_retail.bin into the apps_data/ami_tool folder");
         break;
     case AmiToolRetailKeyStatusInvalidSize:
-        ami_tool_scene_main_menu_show_error(app, "Bad key file\nkey_retail.bin has the wrong size");
+        ami_tool_scene_main_menu_show_error(
+            app, "Bad key file\nkey_retail.bin has the wrong size");
         break;
     case AmiToolRetailKeyStatusInvalidFormat:
-        ami_tool_scene_main_menu_show_error(app, "Bad key file\nkey_retail.bin is not a retail key");
+        ami_tool_scene_main_menu_show_error(
+            app, "Bad key file\nkey_retail.bin is not a retail key");
         break;
     default:
-        ami_tool_scene_main_menu_show_error(app, "Key file unreadable\nCheck key_retail.bin and the SD card");
+        ami_tool_scene_main_menu_show_error(
+            app, "Key file unreadable\nCheck key_retail.bin and the SD card");
         break;
     }
     return false;
 }
 
+/* Each item's index is the event it raises */
+static const struct {
+    const char* label;
+    AmiToolCustomEvent event;
+} ami_tool_main_menu_items[] = {
+    {"Read", AmiToolEventMainMenuRead},
+    {"Generate", AmiToolEventMainMenuGenerate},
+    {"Blank Tag Emulation", AmiToolEventMainMenuAmiiboLink},
+    {"Saved", AmiToolEventMainMenuSaved},
+    {"Bluetooth", AmiToolEventMainMenuBluetooth},
+    {"Exit", AmiToolEventMainMenuExit},
+};
+
 static void ami_tool_scene_main_menu_submenu_callback(void* context, uint32_t index) {
     AmiToolApp* app = context;
     app->main_menu_selected = index;
-
-    switch(index) {
-    case AmiToolMainMenuIndexRead:
-        view_dispatcher_send_custom_event(app->view_dispatcher, AmiToolEventMainMenuRead);
-        break;
-    case AmiToolMainMenuIndexGenerate:
-        view_dispatcher_send_custom_event(app->view_dispatcher, AmiToolEventMainMenuGenerate);
-        break;
-    case AmiToolMainMenuIndexAmiiboLink:
-        view_dispatcher_send_custom_event(app->view_dispatcher, AmiToolEventMainMenuAmiiboLink);
-        break;
-    case AmiToolMainMenuIndexSaved:
-        view_dispatcher_send_custom_event(app->view_dispatcher, AmiToolEventMainMenuSaved);
-        break;
-    case AmiToolMainMenuIndexBluetooth:
-        view_dispatcher_send_custom_event(app->view_dispatcher, AmiToolEventMainMenuBluetooth);
-        break;
-    case AmiToolMainMenuIndexExit:
-        view_dispatcher_send_custom_event(app->view_dispatcher, AmiToolEventMainMenuExit);
-        break;
-    default:
-        break;
-    }
+    view_dispatcher_send_custom_event(app->view_dispatcher, index);
 }
 
 void ami_tool_scene_main_menu_on_enter(void* context) {
@@ -76,49 +61,14 @@ void ami_tool_scene_main_menu_on_enter(void* context) {
 
     app->main_menu_error_visible = false;
     ami_tool_ui_menu(app, "AmiTool", NULL);
-
-    submenu_add_item(
-        app->submenu,
-        "Read",
-        AmiToolMainMenuIndexRead,
-        ami_tool_scene_main_menu_submenu_callback,
-        app);
-
-    submenu_add_item(
-        app->submenu,
-        "Generate",
-        AmiToolMainMenuIndexGenerate,
-        ami_tool_scene_main_menu_submenu_callback,
-        app);
-
-    submenu_add_item(
-        app->submenu,
-        "Blank Tag Emulation",
-        AmiToolMainMenuIndexAmiiboLink,
-        ami_tool_scene_main_menu_submenu_callback,
-        app);
-
-    submenu_add_item(
-        app->submenu,
-        "Saved",
-        AmiToolMainMenuIndexSaved,
-        ami_tool_scene_main_menu_submenu_callback,
-        app);
-
-    submenu_add_item(
-        app->submenu,
-        "Bluetooth",
-        AmiToolMainMenuIndexBluetooth,
-        ami_tool_scene_main_menu_submenu_callback,
-        app);
-
-    submenu_add_item(
-        app->submenu,
-        "Exit",
-        AmiToolMainMenuIndexExit,
-        ami_tool_scene_main_menu_submenu_callback,
-        app);
-
+    for(size_t i = 0; i < COUNT_OF(ami_tool_main_menu_items); i++) {
+        submenu_add_item(
+            app->submenu,
+            ami_tool_main_menu_items[i].label,
+            ami_tool_main_menu_items[i].event,
+            ami_tool_scene_main_menu_submenu_callback,
+            app);
+    }
     submenu_set_selected_item(app->submenu, app->main_menu_selected);
     view_dispatcher_switch_to_view(app->view_dispatcher, AmiToolViewMenu);
 }

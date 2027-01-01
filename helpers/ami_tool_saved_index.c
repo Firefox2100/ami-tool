@@ -11,25 +11,19 @@
 #include <string.h>
 #include <strings.h>
 
-#define AMI_TOOL_SAVED_NAME_BUFFER 256
-#define AMI_TOOL_SAVED_GROW_STEP 32U
+#define AMI_TOOL_SAVED_NAME_BUFFER  256
+#define AMI_TOOL_SAVED_GROW_STEP    32U
 /* Stop adding entries below this much free heap, so pages can still open */
 #define AMI_TOOL_SAVED_HEAP_RESERVE (16U * 1024U)
 
-static int8_t ami_tool_saved_hex_value(char ch) {
-    if(ch >= '0' && ch <= '9') return ch - '0';
-    if(ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
-    if(ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
-    return -1;
-}
-
 /* Parses exactly 16 hex digits */
 static bool ami_tool_saved_parse_id(const char* text, uint64_t* id) {
+    uint8_t bytes[8];
+    if(!ami_tool_parse_hex(text, bytes, sizeof(bytes))) return false;
+
     uint64_t value = 0;
-    for(size_t i = 0; i < AMI_TOOL_PIN_ID_LEN; i++) {
-        int8_t digit = ami_tool_saved_hex_value(text[i]);
-        if(digit < 0) return false;
-        value = (value << 4) | (uint8_t)digit;
+    for(size_t i = 0; i < sizeof(bytes); i++) {
+        value = (value << 8) | bytes[i];
     }
     *id = value;
     return true;
@@ -50,10 +44,7 @@ static bool ami_tool_saved_read_page_bytes(const char* text, uint8_t out[4]) {
     for(size_t i = 0; i < 4; i++) {
         while(*text == ' ')
             text++;
-        int8_t high = ami_tool_saved_hex_value(text[0]);
-        int8_t low = (high >= 0) ? ami_tool_saved_hex_value(text[1]) : -1;
-        if(low < 0) return false;
-        out[i] = (uint8_t)((high << 4) | low);
+        if(!ami_tool_parse_hex(text, &out[i], 1)) return false;
         text += 2;
     }
     return true;

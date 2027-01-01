@@ -10,7 +10,7 @@
 #include <notification/notification_messages.h>
 
 /* Clients wait for a reply before sending more, so a short queue is enough */
-#define AMI_TOOL_BT_QUEUE_DEPTH  (6U)
+#define AMI_TOOL_BT_QUEUE_DEPTH (6U)
 
 typedef struct {
     uint16_t size;
@@ -120,8 +120,7 @@ static void ami_tool_scene_bluetooth_handle_generate(AmiToolApp* app, const uint
 }
 
 /* Takes over a finished upload; a received tag vibrates like a scanned one */
-static void
-    ami_tool_scene_bluetooth_handle_dump(AmiToolApp* app, AmiToolBtResult* result) {
+static void ami_tool_scene_bluetooth_handle_dump(AmiToolApp* app, AmiToolBtResult* result) {
     struct AmiToolBtSession* session = app->bt_session;
 
     ami_tool_info_stop_emulation(app);
@@ -181,9 +180,9 @@ static void ami_tool_scene_bluetooth_handle_link(AmiToolApp* app) {
         app->screen, session->shown_linked ? AmiToolLinkConnected : AmiToolLinkWaiting);
     notification_message(app->notifications, &sequence_blink_blue_100);
 
-    /* An emulated tag stays up; anything half done is dropped with the link */
+    /* Anything half done is dropped with the link; an emulated tag stays up */
+    memset(&session->upload, 0, sizeof(session->upload));
     if(!app->info_emulation_active) {
-        memset(&session->upload, 0, sizeof(session->upload));
         ami_tool_scene_bluetooth_show_idle(app, session->shown_linked);
     }
 }
@@ -247,8 +246,7 @@ void ami_tool_scene_bluetooth_on_enter(void* context) {
     if(app->bt_profile) {
         ble_profile_nus_set_rx_callback(
             app->bt_profile, ami_tool_scene_bluetooth_rx_callback, app);
-        ble_profile_nus_set_link_callback(
-            app->bt_profile, ami_tool_scene_bluetooth_link_callback);
+        ble_profile_nus_set_link_callback(app->bt_profile, ami_tool_scene_bluetooth_link_callback);
         furi_hal_bt_start_advertising();
     } else {
         ami_tool_scene_bluetooth_show_error(app, "Bluetooth unavailable");

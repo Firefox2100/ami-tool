@@ -6,7 +6,7 @@
 #include <furi.h>
 #include <gui/elements.h>
 
-#define AMI_TOOL_HEADER_HEIGHT    (13)
+#define AMI_TOOL_HEADER_HEIGHT     (13)
 #define AMI_TOOL_SCREEN_TEXT_WIDTH (124)
 #define AMI_TOOL_SCREEN_LINE       (10)
 
@@ -111,6 +111,20 @@ static void
             ami_tool_screen_draw_centered(canvas, y, furi_string_get_cstr(line));
             y += AMI_TOOL_SCREEN_LINE;
             furi_string_reset(line);
+            continue;
+        }
+
+        /* A word wider than the screen, such as a file name, is split */
+        if(furi_string_empty(line) &&
+           canvas_string_width(canvas, furi_string_get_cstr(candidate)) >
+               AMI_TOOL_SCREEN_TEXT_WIDTH) {
+            while(canvas_string_width(canvas, furi_string_get_cstr(candidate)) >
+                  AMI_TOOL_SCREEN_TEXT_WIDTH) {
+                furi_string_left(candidate, furi_string_size(candidate) - 1);
+            }
+            ami_tool_screen_draw_centered(canvas, y, furi_string_get_cstr(candidate));
+            y += AMI_TOOL_SCREEN_LINE;
+            text += furi_string_size(candidate);
             continue;
         }
 

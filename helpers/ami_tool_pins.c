@@ -7,23 +7,23 @@
  * Pin list: one entry per line, "<id>" or "<id>|<favorite path>", where id is
  * 16 lowercase hex digits and the path is the .nfc file added to Archive favorites.
  */
-#define AMI_TOOL_PINS_PATH APP_DATA_PATH(AMI_TOOL_PINS_FILENAME)
-#define AMI_TOOL_PINS_READ_BUFFER 64
+#define AMI_TOOL_PINS_PATH          APP_DATA_PATH(AMI_TOOL_PINS_FILENAME)
+#define AMI_TOOL_PINS_READ_BUFFER   64
 /* Generous upper bound for the pin file; anything past this is ignored. */
 #define AMI_TOOL_PINS_MAX_FILE_SIZE (AMI_TOOL_PINS_MAX * 128U)
-#define AMI_TOOL_PINS_SEPARATOR '|'
+#define AMI_TOOL_PINS_SEPARATOR     '|'
 
 /* Favorites list of the stock Archive app: one path per line, LF terminated. */
-#define AMI_TOOL_ARCHIVE_FAV_PATH EXT_PATH("favorites.txt")
-#define AMI_TOOL_ARCHIVE_FAV_TEMP_PATH EXT_PATH("favorites.ami_tool.tmp")
-#define AMI_TOOL_ARCHIVE_NFC_FOLDER EXT_PATH("nfc")
-#define AMI_TOOL_ARCHIVE_NFC_PREFIX AMI_TOOL_ARCHIVE_NFC_FOLDER "/"
+#define AMI_TOOL_ARCHIVE_FAV_PATH          EXT_PATH("favorites.txt")
+#define AMI_TOOL_ARCHIVE_FAV_TEMP_PATH     EXT_PATH("favorites.ami_tool.tmp")
+#define AMI_TOOL_ARCHIVE_NFC_FOLDER        EXT_PATH("nfc")
+#define AMI_TOOL_ARCHIVE_NFC_PREFIX        AMI_TOOL_ARCHIVE_NFC_FOLDER "/"
 /* Refuse to rewrite a favorites file larger than this rather than truncate it. */
 #define AMI_TOOL_ARCHIVE_FAV_MAX_FILE_SIZE (16U * 1024U)
 
 /* Pinned dumps are saved here under the amiibo's name, so Archive lists them readably. */
-#define AMI_TOOL_PINS_NFC_FOLDER AMI_TOOL_ARCHIVE_NFC_PREFIX "Amiibo Pins"
-#define AMI_TOOL_PINS_FILE_NAME_MAX 48U
+#define AMI_TOOL_PINS_NFC_FOLDER      AMI_TOOL_ARCHIVE_NFC_PREFIX "Amiibo Pins"
+#define AMI_TOOL_PINS_FILE_NAME_MAX   48U
 #define AMI_TOOL_PINS_NAME_SUFFIX_MAX 99U
 
 typedef struct {
@@ -278,7 +278,8 @@ AmiToolPinResult
 
 bool ami_tool_pins_set_favorite_path(AmiToolApp* app, const char* id_hex, const char* path) {
     char target[AMI_TOOL_PIN_ID_LEN + 1];
-    if(!path || strchr(path, '\n') || !ami_tool_pins_normalize_id(id_hex, target, sizeof(target))) {
+    if(!path || strchr(path, '\n') ||
+       !ami_tool_pins_normalize_id(id_hex, target, sizeof(target))) {
         return false;
     }
 
@@ -365,32 +366,52 @@ static void ami_tool_pins_sanitize_name(const char* name, FuriString* out) {
         if(ch == 0xC3 && input[1]) {
             unsigned char next = input[1];
             sequence = 2;
-            if(next >= 0x80 && next <= 0x85) replacement = 'A';
-            else if(next == 0x87) replacement = 'C';
-            else if(next >= 0x88 && next <= 0x8B) replacement = 'E';
-            else if(next >= 0x8C && next <= 0x8F) replacement = 'I';
-            else if(next == 0x91) replacement = 'N';
-            else if((next >= 0x92 && next <= 0x96) || next == 0x98) replacement = 'O';
-            else if(next >= 0x99 && next <= 0x9C) replacement = 'U';
-            else if(next >= 0xA0 && next <= 0xA5) replacement = 'a';
-            else if(next == 0xA7) replacement = 'c';
-            else if(next >= 0xA8 && next <= 0xAB) replacement = 'e';
-            else if(next >= 0xAC && next <= 0xAF) replacement = 'i';
-            else if(next == 0xB1) replacement = 'n';
-            else if((next >= 0xB2 && next <= 0xB6) || next == 0xB8) replacement = 'o';
-            else if(next >= 0xB9 && next <= 0xBC) replacement = 'u';
+            if(next >= 0x80 && next <= 0x85)
+                replacement = 'A';
+            else if(next == 0x87)
+                replacement = 'C';
+            else if(next >= 0x88 && next <= 0x8B)
+                replacement = 'E';
+            else if(next >= 0x8C && next <= 0x8F)
+                replacement = 'I';
+            else if(next == 0x91)
+                replacement = 'N';
+            else if((next >= 0x92 && next <= 0x96) || next == 0x98)
+                replacement = 'O';
+            else if(next >= 0x99 && next <= 0x9C)
+                replacement = 'U';
+            else if(next >= 0xA0 && next <= 0xA5)
+                replacement = 'a';
+            else if(next == 0xA7)
+                replacement = 'c';
+            else if(next >= 0xA8 && next <= 0xAB)
+                replacement = 'e';
+            else if(next >= 0xAC && next <= 0xAF)
+                replacement = 'i';
+            else if(next == 0xB1)
+                replacement = 'n';
+            else if((next >= 0xB2 && next <= 0xB6) || next == 0xB8)
+                replacement = 'o';
+            else if(next >= 0xB9 && next <= 0xBC)
+                replacement = 'u';
         } else if(ch == 0xC5 && input[1]) {
             unsigned char next = input[1];
             sequence = 2;
-            if(next == 0x8C) replacement = 'O';
-            else if(next == 0x8D) replacement = 'o';
-            else if(next == 0xAA) replacement = 'U';
-            else if(next == 0xAB) replacement = 'u';
+            if(next == 0x8C)
+                replacement = 'O';
+            else if(next == 0x8D)
+                replacement = 'o';
+            else if(next == 0xAA)
+                replacement = 'U';
+            else if(next == 0xAB)
+                replacement = 'u';
         } else if(ch == 0xE2 && input[1] == 0x80 && input[2]) {
             unsigned char next = input[2];
             sequence = 3;
-            if(next == 0x98 || next == 0x99 || next == 0x9C || next == 0x9D) replacement = '\'';
-            else if(next == 0x93 || next == 0x94) replacement = '-';
+            if(next == 0x98 || next == 0x99 || next == 0x9C || next == 0x9D)
+                replacement = '\'';
+            else if(next == 0x93 || next == 0x94)
+                replacement = '-';
         } else {
             /* Skip an unmapped multi-byte sequence. */
             while(input[sequence] >= 0x80 && input[sequence] < 0xC0) {
@@ -444,8 +465,7 @@ bool ami_tool_pins_build_favorite_path(
     const char* name,
     FuriString* out_path) {
     char id[AMI_TOOL_PIN_ID_LEN + 1];
-    if(!app || !app->storage || !out_path ||
-       !ami_tool_pins_normalize_id(id_hex, id, sizeof(id))) {
+    if(!app || !app->storage || !out_path || !ami_tool_pins_normalize_id(id_hex, id, sizeof(id))) {
         return false;
     }
 
@@ -490,7 +510,8 @@ bool ami_tool_pins_build_favorite_path(
 }
 
 bool ami_tool_pins_add_favorite(AmiToolApp* app, const char* path) {
-    if(!app || !app->storage || !path || strncmp(path, AMI_TOOL_ARCHIVE_NFC_PREFIX, strlen(AMI_TOOL_ARCHIVE_NFC_PREFIX)) != 0 ||
+    if(!app || !app->storage || !path ||
+       strncmp(path, AMI_TOOL_ARCHIVE_NFC_PREFIX, strlen(AMI_TOOL_ARCHIVE_NFC_PREFIX)) != 0 ||
        strchr(path, '\n') != NULL) {
         return false;
     }
@@ -500,11 +521,7 @@ bool ami_tool_pins_add_favorite(AmiToolApp* app, const char* path) {
 
     do {
         if(!ami_tool_pins_read_path(
-               app,
-               AMI_TOOL_ARCHIVE_FAV_PATH,
-               AMI_TOOL_ARCHIVE_FAV_MAX_FILE_SIZE,
-               false,
-               content)) {
+               app, AMI_TOOL_ARCHIVE_FAV_PATH, AMI_TOOL_ARCHIVE_FAV_MAX_FILE_SIZE, false, content)) {
             break;
         }
 
@@ -527,8 +544,7 @@ bool ami_tool_pins_add_favorite(AmiToolApp* app, const char* path) {
         /* Archive drops a final line with no LF, so terminate it before appending. */
         size_t size = furi_string_size(content);
         bool needs_newline = size > 0 && furi_string_get_cstr(content)[size - 1] != '\n';
-        FuriString* append =
-            furi_string_alloc_printf("%s%s\n", needs_newline ? "\n" : "", path);
+        FuriString* append = furi_string_alloc_printf("%s%s\n", needs_newline ? "\n" : "", path);
         ok = ami_tool_pins_write_path(
             app,
             AMI_TOOL_ARCHIVE_FAV_PATH,
@@ -576,11 +592,7 @@ bool ami_tool_pins_remove_favorites(AmiToolApp* app, const char* id_hex, const c
 
     do {
         if(!ami_tool_pins_read_path(
-               app,
-               AMI_TOOL_ARCHIVE_FAV_PATH,
-               AMI_TOOL_ARCHIVE_FAV_MAX_FILE_SIZE,
-               false,
-               content)) {
+               app, AMI_TOOL_ARCHIVE_FAV_PATH, AMI_TOOL_ARCHIVE_FAV_MAX_FILE_SIZE, false, content)) {
             break;
         }
 
@@ -589,8 +601,8 @@ bool ami_tool_pins_remove_favorites(AmiToolApp* app, const char* id_hex, const c
         const char* line = NULL;
         size_t length = 0;
         while(ami_tool_pins_next_line(&cursor, &line, &length)) {
-            bool matches_path =
-                path_length > 0 && length == path_length && strncmp(line, path, length) == 0;
+            bool matches_path = path_length > 0 && length == path_length &&
+                                strncmp(line, path, length) == 0;
             if(matches_path || ami_tool_pins_is_legacy_favorite(line, length, id)) {
                 removed = true;
                 continue;
@@ -631,7 +643,8 @@ bool ami_tool_pins_remove_favorites(AmiToolApp* app, const char* id_hex, const c
 bool ami_tool_pins_delete_pinned_file(AmiToolApp* app, const char* path) {
     /* Only delete copies this app made in its own folder. */
     const size_t folder_length = strlen(AMI_TOOL_PINS_NFC_FOLDER);
-    if(!app || !app->storage || !path || strncmp(path, AMI_TOOL_PINS_NFC_FOLDER "/", folder_length + 1) != 0 ||
+    if(!app || !app->storage || !path ||
+       strncmp(path, AMI_TOOL_PINS_NFC_FOLDER "/", folder_length + 1) != 0 ||
        strchr(path + folder_length + 1, '/') != NULL) {
         return true;
     }

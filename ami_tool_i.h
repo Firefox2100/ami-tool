@@ -21,18 +21,20 @@
 #include <furi_hal_random.h>
 #include <bt/bt_service/bt.h>
 
+#include "helpers/ami_tool_amiibo.h"
+
 /* Pages written to a tag: 4 to 129, then the seven configuration pages */
-#define AMI_TOOL_WRITE_PAGES (133U)
-#define AMI_TOOL_RETAIL_KEY_SIZE (160U)
-#define AMI_TOOL_RETAIL_KEY_FILENAME "key_retail.bin"
+#define AMI_TOOL_WRITE_PAGES                    (133U)
+#define AMI_TOOL_RETAIL_KEY_SIZE                (160U)
+#define AMI_TOOL_RETAIL_KEY_FILENAME            "key_retail.bin"
 #define AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS (32U)
-#define AMI_TOOL_SAVED_MAX_PAGE_ITEMS (12U)
-#define AMI_TOOL_SAVED_MAX_ENTRIES (256U)
-#define AMI_TOOL_SEARCH_MAX_LEN (24U)
-#define AMI_TOOL_NFC_FOLDER ANY_PATH("nfc")
-#define AMI_TOOL_PINS_FILENAME "pinned.txt"
-#define AMI_TOOL_PINS_MAX AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS
-#define AMI_TOOL_PIN_ID_LEN (16U)
+#define AMI_TOOL_SAVED_MAX_PAGE_ITEMS           (12U)
+#define AMI_TOOL_SAVED_MAX_ENTRIES              (256U)
+#define AMI_TOOL_SEARCH_MAX_LEN                 (24U)
+#define AMI_TOOL_NFC_FOLDER                     ANY_PATH("nfc")
+#define AMI_TOOL_PINS_FILENAME                  "pinned.txt"
+#define AMI_TOOL_PINS_MAX                       AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS
+#define AMI_TOOL_PIN_ID_LEN                     (16U)
 
 typedef struct AmiToolApp AmiToolApp;
 
@@ -51,63 +53,12 @@ typedef struct {
 
 typedef bool (*AmiToolLineCallback)(void* context, size_t index, FuriString* line);
 
+/* Points into the usage line that was read; usage is NULL when none is given */
 typedef struct {
-    char* platform;
-    char* game;
-    char* usage;
-    bool has_usage;
+    const char* game;
+    const char* usage;
     bool writable;
 } AmiToolUsageEntry;
-
-typedef enum {
-    RfidxStatusOk = 0,
-    RfidxStatusDrngError,
-    RfidxStatusAmiiboHmacError,
-    RfidxStatusArgumentError,
-} RfidxStatus;
-
-#define RFIDX_OK RfidxStatusOk
-#define RFIDX_DRNG_ERROR RfidxStatusDrngError
-#define RFIDX_AMIIBO_HMAC_VALIDATION_ERROR RfidxStatusAmiiboHmacError
-#define RFIDX_ARGUMENT_ERROR RfidxStatusArgumentError
-
-#define NTAG_SIGNATURE_SIZE (32U)
-
-typedef struct {
-    uint8_t version[8];
-    uint8_t tbo0[2];
-    uint8_t tbo1;
-    uint8_t memory_max;
-    uint8_t signature[NTAG_SIGNATURE_SIZE];
-    uint8_t counter0[3];
-    uint8_t tearing0;
-    uint8_t counter1[3];
-    uint8_t tearing1;
-    uint8_t counter2[3];
-    uint8_t tearing2;
-} Ntag21xMetadataHeader;
-
-#pragma pack(push, 1)
-typedef struct {
-    uint8_t hmacKey[16];
-    char typeString[14];
-    uint8_t rfu;
-    uint8_t magicBytesSize;
-    uint8_t magicBytes[16];
-    uint8_t xorTable[32];
-} DumpedKeySingle;
-
-typedef struct {
-    uint8_t aesKey[16];
-    uint8_t aesIV[16];
-    uint8_t hmacKey[16];
-} DerivedKey;
-
-typedef struct {
-    DumpedKeySingle data;
-    DumpedKeySingle tag;
-} DumpedKeys;
-#pragma pack(pop)
 
 /* View IDs for ViewDispatcher */
 typedef enum {
@@ -198,19 +149,10 @@ typedef enum {
     AmiToolEventDeleteCancel,
 } AmiToolCustomEvent;
 
-typedef enum {
-    AmiToolReadResultNone,
-    AmiToolReadResultSuccess,
-    AmiToolReadResultWrongType,
-    AmiToolReadResultError,
-} AmiToolReadResultType;
-
+/* What the read thread found, for the failure screens */
 typedef struct {
-    AmiToolReadResultType type;
     MfUltralightError error;
     MfUltralightType tag_type;
-    size_t uid_len;
-    uint8_t uid[10];
 } AmiToolReadResult;
 
 typedef enum {
@@ -239,7 +181,6 @@ struct AmiToolApp {
 
     Storage* storage;
     uint8_t retail_key[AMI_TOOL_RETAIL_KEY_SIZE];
-    size_t retail_key_size;
     bool retail_key_loaded;
 
     Submenu* submenu;
@@ -267,7 +208,7 @@ struct AmiToolApp {
     size_t generate_selected_index;
     AmiToolGenerateListSource generate_list_source;
 
-    FuriString* text_box_store;
+    FuriString* text_buffer; /* Scratch space for composing screen text */
     Widget* info_widget;
     bool main_menu_error_visible;
     bool info_actions_visible;
@@ -300,7 +241,6 @@ struct AmiToolApp {
 
     size_t usage_page_index;
     size_t usage_page_count;
-    size_t usage_entries_capacity;
     AmiToolUsageEntry* usage_entries;
     char* usage_raw_data;
     bool usage_nav_pending;
@@ -311,6 +251,7 @@ struct AmiToolApp {
     size_t generate_game_count;
     size_t generate_amiibo_count;
     size_t generate_page_entry_count;
+    /* One page of the list; these three exist only while in Generate */
     FuriString* generate_page_names[AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS];
     FuriString* generate_page_ids[AMI_TOOL_GENERATE_MAX_AMIIBO_PAGE_ITEMS];
     FuriString* generate_selected_game;
@@ -323,10 +264,6 @@ struct AmiToolApp {
 
     bool amiibo_link_active;
     bool amiibo_link_waiting_for_completion;
-    uint32_t amiibo_link_initial_hash;
-    uint32_t amiibo_link_last_hash;
-    uint32_t amiibo_link_last_change_tick;
-    bool amiibo_link_completion_pending;
     FuriThread* amiibo_link_guard_thread;
     volatile bool amiibo_link_guard_running;
     bool amiibo_link_completion_marker_valid;
@@ -343,7 +280,6 @@ extern const SceneManagerHandlers ami_tool_scene_handlers;
 /* Allocation / free */
 AmiToolApp* ami_tool_alloc(void);
 void ami_tool_free(AmiToolApp* app);
-void ami_tool_generate_clear_amiibo_cache(AmiToolApp* app);
 void ami_tool_notify(AmiToolApp* app, bool success);
 void ami_tool_blink(AmiToolApp* app, bool success);
 void ami_tool_emulation_monitor_reset(AmiToolApp* app);
@@ -396,14 +332,24 @@ bool ami_tool_compute_password_from_uid(
     MfUltralightAuthPassword* password);
 void ami_tool_store_uid(AmiToolApp* app, const uint8_t* uid, size_t len);
 void ami_tool_clear_cached_tag(AmiToolApp* app);
+void ami_tool_set_password_from_uid(AmiToolApp* app, const uint8_t* uid, size_t uid_len);
+void ami_tool_cache_loaded_tag(AmiToolApp* app);
+/* Reads size bytes written as twice as many hex digits */
+bool ami_tool_parse_hex(const char* hex, uint8_t* out, size_t size);
+bool ami_tool_info_rebuild_dump_for_uid(AmiToolApp* app, const uint8_t* uid, size_t uid_len);
+void ami_tool_usage_clear(AmiToolApp* app);
+/* Finds the "id: ..." line for an ID in one of the asset data files */
+bool ami_tool_info_lookup_entry(
+    AmiToolApp* app,
+    const char* path,
+    const char* id_hex,
+    FuriString* result,
+    bool* asset_error);
 void ami_tool_restore_hidden_pages(AmiToolApp* app);
 void ami_tool_amiibo_link_stop_guard(AmiToolApp* app);
 AmiToolRetailKeyStatus ami_tool_load_retail_key(AmiToolApp* app);
 bool ami_tool_has_retail_key(const AmiToolApp* app);
-bool ami_tool_extract_amiibo_id(
-    const MfUltralightData* tag_data,
-    char* buffer,
-    size_t buffer_size);
+bool ami_tool_extract_amiibo_id(const MfUltralightData* tag_data, char* buffer, size_t buffer_size);
 bool ami_tool_pins_normalize_id(const char* input, char* output, size_t output_size);
 bool ami_tool_pins_is_pinned(AmiToolApp* app, const char* id_hex);
 AmiToolPinResult
@@ -418,37 +364,6 @@ bool ami_tool_pins_delete_pinned_file(AmiToolApp* app, const char* path);
 bool ami_tool_pins_load(AmiToolApp* app, FuriString** ids, size_t max_ids, size_t* out_count);
 bool ami_tool_pins_add_favorite(AmiToolApp* app, const char* path);
 bool ami_tool_pins_remove_favorites(AmiToolApp* app, const char* id_hex, const char* path);
-const char* ami_tool_write_status_to_string(AmiToolWriteStatus status);
-AmiToolWriteStatus ami_tool_write_custom_sequence(
-    AmiToolApp* app,
-    MfUltralightError* io_error,
-    uint16_t* failed_page);
-
-RfidxStatus amiibo_derive_key(
-    const DumpedKeySingle* input_key,
-    const MfUltralightData* tag_data,
-    DerivedKey* derived_key);
-RfidxStatus amiibo_cipher(const DerivedKey* data_key, MfUltralightData* tag_data);
-RfidxStatus amiibo_generate_signature(
-    const DerivedKey* tag_key,
-    const DerivedKey* data_key,
-    const MfUltralightData* tag_data,
-    uint8_t* tag_hash,
-    uint8_t* data_hash);
-RfidxStatus amiibo_validate_signature(
-    const DerivedKey* tag_key,
-    const DerivedKey* data_key,
-    const MfUltralightData* tag_data);
-RfidxStatus amiibo_sign_payload(
-    const DerivedKey* tag_key,
-    const DerivedKey* data_key,
-    MfUltralightData* tag_data);
-RfidxStatus amiibo_format_dump(MfUltralightData* tag_data, Ntag21xMetadataHeader* header);
-RfidxStatus amiibo_change_uid(MfUltralightData* tag_data);
-RfidxStatus amiibo_set_uid(MfUltralightData* tag_data, const uint8_t* uid, size_t uid_len);
-void amiibo_configure_rf_interface(MfUltralightData* tag_data);
-RfidxStatus amiibo_generate(
-    const uint8_t* uuid,
-    MfUltralightData* tag_data,
-    Ntag21xMetadataHeader* header);
-RfidxStatus amiibo_prepare_blank_tag(MfUltralightData* tag_data);
+/* Thread that writes the loaded dump to a tag; context is the app */
+int32_t ami_tool_write_worker(void* context);
+const char* ami_tool_nfc_error_to_string(MfUltralightError error);

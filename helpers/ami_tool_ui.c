@@ -5,7 +5,7 @@
 #include <notification/notification_messages.h>
 
 /* A reader left on the tag authenticates over and over; report it once */
-#define AMI_TOOL_EMULATION_AUTH_QUIET_MS 2000U
+#define AMI_TOOL_EMULATION_AUTH_QUIET_MS   2000U
 /* A write is reported once the tag data has stopped changing */
 #define AMI_TOOL_EMULATION_WRITE_SETTLE_MS 600U
 
@@ -55,9 +55,9 @@ void ami_tool_emulation_monitor_tick(AmiToolApp* app) {
 
     uint32_t auth_count = app->emulation_auth_count;
     if(auth_count != app->emulation_auth_seen) {
-        bool quiet_before =
-            app->emulation_auth_seen == 0 ||
-            (now - app->emulation_auth_tick) > furi_ms_to_ticks(AMI_TOOL_EMULATION_AUTH_QUIET_MS);
+        bool quiet_before = app->emulation_auth_seen == 0 ||
+                            (now - app->emulation_auth_tick) >
+                                furi_ms_to_ticks(AMI_TOOL_EMULATION_AUTH_QUIET_MS);
         app->emulation_auth_seen = auth_count;
         app->emulation_auth_tick = now;
         if(quiet_before) ami_tool_notify(app, true);
