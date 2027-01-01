@@ -325,6 +325,7 @@ bool ami_tool_compute_password_from_uid(
     MfUltralightAuthPassword* password);
 void ami_tool_store_uid(AmiToolApp* app, const uint8_t* uid, size_t len);
 void ami_tool_clear_cached_tag(AmiToolApp* app);
+void ami_tool_restore_hidden_pages(AmiToolApp* app);
 AmiToolRetailKeyStatus ami_tool_load_retail_key(AmiToolApp* app);
 bool ami_tool_has_retail_key(const AmiToolApp* app);
 bool ami_tool_extract_amiibo_id(

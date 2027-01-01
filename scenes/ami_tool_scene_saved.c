@@ -318,6 +318,7 @@ static bool ami_tool_scene_saved_load_entry(AmiToolApp* app, size_t index) {
             memset(&app->tag_password, 0, sizeof(app->tag_password));
         }
 
+        ami_tool_restore_hidden_pages(app);
         amiibo_configure_rf_interface(app->tag_data);
         const char* id_hex = furi_string_get_cstr(app->saved_page_ids[index]);
         ami_tool_info_show_page(app, (id_hex && id_hex[0]) ? id_hex : NULL, false);

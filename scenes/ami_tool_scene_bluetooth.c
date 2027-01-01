@@ -343,7 +343,8 @@ void ami_tool_scene_bluetooth_on_enter(void* context) {
     ami_tool_scene_bluetooth_set_display_text(app, "Bluetooth Connection\n\nAwaiting connections");
     ami_tool_scene_bluetooth_refresh_view(app);
 
-    app->bt_serial_profile = bt_profile_start(app->bt, ble_profile_serial, NULL);
+    static BleProfileSerialParams profile_params = {.device_name_prefix = "AmiTool"};
+    app->bt_serial_profile = bt_profile_start(app->bt, ble_profile_serial, &profile_params);
     if(app->bt_serial_profile) {
         bt_set_status_changed_callback(app->bt, ami_tool_scene_bluetooth_bt_status_changed_callback, app);
         ble_profile_serial_set_event_callback(

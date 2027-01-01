@@ -64,6 +64,30 @@ bool ami_tool_compute_password_from_uid(
     return true;
 }
 
+void ami_tool_restore_hidden_pages(AmiToolApp* app) {
+    if(!app || !app->tag_data || app->tag_data->pages_total < 135) {
+        return;
+    }
+    /* Page 4 starts with 0xA5 on Amiibo; leave other NTAG215 data alone */
+    if(app->tag_data->page[4].data[0] != 0xA5) {
+        return;
+    }
+
+    static const uint8_t unread[MF_ULTRALIGHT_PAGE_SIZE] = {0};
+    static const uint8_t amiibo_pack[MF_ULTRALIGHT_PAGE_SIZE] = {0x80, 0x80, 0x00, 0x00};
+    uint8_t* password = app->tag_data->page[133].data;
+    uint8_t* pack = app->tag_data->page[134].data;
+
+    if(app->tag_password_valid && memcmp(password, unread, sizeof(unread)) == 0) {
+        memcpy(password, app->tag_password.data, sizeof(app->tag_password.data));
+    }
+    if(memcmp(pack, unread, sizeof(unread)) == 0) {
+        memcpy(pack, amiibo_pack, sizeof(amiibo_pack));
+    }
+    memcpy(app->tag_pack, pack, sizeof(app->tag_pack));
+    app->tag_pack_valid = true;
+}
+
 static void ami_tool_info_compact_hex_string(const char* input, char* output, size_t output_size) {
     if(!output || output_size == 0) {
         return;
@@ -1237,6 +1261,14 @@ static int32_t ami_tool_info_write_worker(void* context) {
             goto cleanup;
         }
     }
+
+    /* From here on the tag is being modified, so Back must no longer abort */
+    app->write_waiting_for_tag = false;
+    if(app->write_cancel_requested) {
+        ami_tool_info_write_send_event(app, AmiToolEventInfoWriteCancelled, "Write cancelled.");
+        goto cleanup;
+    }
+    ami_tool_info_write_send_event(app, AmiToolEventInfoWriteStarted, NULL);
 
     MfUltralightError io_error = MfUltralightErrorNone;
     uint16_t failed_page = UINT16_MAX;

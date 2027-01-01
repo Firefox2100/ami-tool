@@ -6,6 +6,8 @@ The original data is re-assembled to be flat, so that Flipper Zero does not need
 to look up multiple files to get all the information about a single Amiibo.
 """
 
+from collections import Counter
+
 import requests
 
 
@@ -26,6 +28,50 @@ def fetch_json(url: str) -> dict:
     return response.json()
 
 
+def build_name_index(amiibo_strs: dict[str, str]) -> dict[str, str]:
+    """
+    Map a unique display name to each Amiibo ID. Many Amiibo share a name, so
+    series, type and model number are appended until the label is unique.
+
+    :param amiibo_strs: Mapping of amiibo_id_clean -> amiibo.dat entry.
+    :type amiibo_strs: dict[str, str]
+    :return: Mapping of display name -> amiibo_id_clean, sorted by name.
+    :rtype: dict[str, str]
+    """
+    fields = {amiibo_id: entry.split("|") for amiibo_id, entry in amiibo_strs.items()}
+    labels = {amiibo_id: parts[0] for amiibo_id, parts in fields.items()}
+
+    suffixes = (
+        lambda aid: fields[aid][2],
+        lambda aid: f"{fields[aid][2]}, {fields[aid][4]}",
+        lambda aid: f"{fields[aid][2]}, {fields[aid][4]} #{aid[8:12]}",
+    )
+    for suffix in suffixes:
+        counts = Counter(labels.values())
+        for amiibo_id, label in labels.items():
+            if counts[label] > 1:
+                labels[amiibo_id] = f"{fields[amiibo_id][0]} ({suffix(amiibo_id)})"
+
+    if len(set(labels.values())) != len(labels):
+        raise ValueError("Amiibo display names are not unique")
+
+    return dict(sorted((label, amiibo_id) for amiibo_id, label in labels.items()))
+
+
+def write_name_file(amiibo_mapping_strs: dict[str, str]):
+    """
+    Write the name index used by the "Select by Name" menu.
+    """
+    with open("files/amiibo_name.dat", "w", encoding="utf-8") as amiibo_name_file:
+        amiibo_name_file.write("Filetype: AmiTool Amiibo Name DB\n")
+        amiibo_name_file.write("Version: 1\n")
+        amiibo_name_file.write(f"AmiiboCount: {len(amiibo_mapping_strs)}\n")
+        amiibo_name_file.write("\n")
+
+        for amiibo_name, amiibo_id in amiibo_mapping_strs.items():
+            amiibo_name_file.write(f"{amiibo_name}: {amiibo_id}\n")
+
+
 def process_amiibo_data(amiibo_data: dict) -> dict[str, str]:
     """
     Process the Amiibo data and convert it into asset files.
@@ -42,7 +88,6 @@ def process_amiibo_data(amiibo_data: dict) -> dict[str, str]:
     characters = amiibo_data.get("characters", {})
 
     amiibo_strs: dict[str, str] = {}
-    amiibo_mapping_strs: dict[str, str] = {}
     amiibo_id_to_name: dict[str, str] = {}
 
     for amiibo_id, amiibo in amiibos.items():
@@ -66,11 +111,9 @@ def process_amiibo_data(amiibo_data: dict) -> dict[str, str]:
         amiibo_strs[amiibo_id_clean] = (
             f"{name}|{character}|{amiibo_series_name}|{game_series_name}|{type_name}|{release_info_line}"
         )
-        amiibo_mapping_strs[name] = amiibo_id_clean
 
     # Already sorted as you had
     amiibo_strs = dict(sorted(amiibo_strs.items()))
-    amiibo_mapping_strs = dict(sorted(amiibo_mapping_strs.items()))
 
     with open("files/amiibo.dat", "w", encoding="utf-8") as amiibo_file:
         amiibo_file.write("Filetype: AmiTool Amiibo DB\n")
@@ -81,14 +124,7 @@ def process_amiibo_data(amiibo_data: dict) -> dict[str, str]:
         for amiibo_id, amiibo_str in amiibo_strs.items():
             amiibo_file.write(f"{amiibo_id}: {amiibo_str}\n")
 
-    with open("files/amiibo_name.dat", "w", encoding="utf-8") as amiibo_name_file:
-        amiibo_name_file.write("Filetype: AmiTool Amiibo Name DB\n")
-        amiibo_name_file.write("Version: 1\n")
-        amiibo_name_file.write(f"AmiiboCount: {len(amiibos)}\n")
-        amiibo_name_file.write("\n")
-
-        for amiibo_name, amiibo_id in amiibo_mapping_strs.items():
-            amiibo_name_file.write(f"{amiibo_name}: {amiibo_id}\n")
+    write_name_file(build_name_index(amiibo_strs))
 
     return amiibo_id_to_name
 

@@ -176,6 +176,8 @@ static int32_t ami_tool_scene_read_worker(void* context) {
                     memset(&app->tag_password, 0, sizeof(app->tag_password));
                 }
 
+                ami_tool_restore_hidden_pages(app);
+
                 result.type = AmiToolReadResultSuccess;
                 result.error = MfUltralightErrorNone;
                 event = AmiToolEventReadSuccess;
