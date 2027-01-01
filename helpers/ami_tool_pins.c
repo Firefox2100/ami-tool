@@ -635,6 +635,22 @@ bool ami_tool_pins_delete_pinned_file(AmiToolApp* app, const char* path) {
        strchr(path + folder_length + 1, '/') != NULL) {
         return true;
     }
+
+    /*
+     * The NFC app saves changes made during emulation to a .shd file beside the
+     * .nfc and loads that first. It has to go too, or the next amiibo to get
+     * this file name would emulate the old data.
+     */
+    FuriString* shadow = furi_string_alloc_set_str(path);
+    bool ok = true;
+    if(furi_string_end_with_str(shadow, ".nfc")) {
+        furi_string_left(shadow, furi_string_size(shadow) - strlen(".nfc"));
+        furi_string_cat_str(shadow, ".shd");
+        FS_Error error = storage_common_remove(app->storage, furi_string_get_cstr(shadow));
+        ok = (error == FSE_OK) || (error == FSE_NOT_EXIST);
+    }
+    furi_string_free(shadow);
+
     FS_Error error = storage_common_remove(app->storage, path);
-    return (error == FSE_OK) || (error == FSE_NOT_EXIST);
+    return ok && ((error == FSE_OK) || (error == FSE_NOT_EXIST));
 }

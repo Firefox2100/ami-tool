@@ -1447,6 +1447,8 @@ void ami_tool_info_toggle_pin(AmiToolApp* app) {
         bool favorited =
             ami_tool_pins_build_favorite_path(
                 app, id_hex, furi_string_get_cstr(name), path) &&
+            /* Clear anything left under this name, including a stale shadow file */
+            ami_tool_pins_delete_pinned_file(app, furi_string_get_cstr(path)) &&
             ami_tool_info_write_nfc_file(app, furi_string_get_cstr(path)) &&
             ami_tool_pins_add_favorite(app, furi_string_get_cstr(path)) &&
             ami_tool_pins_set_favorite_path(app, id_hex, furi_string_get_cstr(path));
