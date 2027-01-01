@@ -186,6 +186,7 @@ typedef enum {
     AmiToolRetailKeyStatusOk,
     AmiToolRetailKeyStatusNotFound,
     AmiToolRetailKeyStatusInvalidSize,
+    AmiToolRetailKeyStatusInvalidFormat, /* From PR #3 by savemosca */
     AmiToolRetailKeyStatusStorageError,
 } AmiToolRetailKeyStatus;
 

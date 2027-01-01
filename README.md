@@ -30,9 +30,16 @@ This app is not yet available in the official Flipper Zero app store. Instead, y
 - Copy the `ami_tool.fap` file to the NFC apps directory on your Flipper Zero's storage (usually located at `/apps/NFC/` in SD card).
 - Restart your Flipper Zero to load the new app.
 
+### Firmware compatibility
+<!-- Adapted from PR #6 by savemosca. -->
+
+Flipper apps are built against a specific firmware API version. Releases are built with the official release SDK. If your Flipper reports a mismatch such as `App: 87, FW: 88`, or you run custom firmware, build the app with [uFBT](https://github.com/flipperdevices/flipperzero-ufbt) using the SDK that matches your installed firmware.
+
 ## Usage
 
 To use the generation and UID randomisation features, you will need to have a `key_retail.bin` file available in the app data directory (`/apps_data/ami_tool`). This file contains the necessary cryptographic keys to encrypt/decrypt and sign character data. It is legally Nintendo's intellectual property, and cannot be distributed with this project. You will need to obtain it yourself, for example by dumping it from a console you own that supports such functionality, or by finding it from other sources. We will not provide instructions on how to obtain this file, as doing so may violate Nintendo's terms of service or local laws, but there are plenty of guides online.
+
+The key file must be exactly 160 bytes. The app checks its layout when loading it and reports an error for a wrong or corrupted file.
 
 Following are some screenshots of the app in action, all the steps of usage are guided within the app itself.
 

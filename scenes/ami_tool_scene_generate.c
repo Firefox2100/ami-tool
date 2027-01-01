@@ -45,7 +45,10 @@ static void ami_tool_scene_generate_show_amiibo_placeholder(AmiToolApp* app, siz
 static void ami_tool_scene_generate_clear_selected_game(AmiToolApp* app);
 static int8_t ami_tool_scene_generate_hex_value(char ch);
 static bool ami_tool_scene_generate_parse_uuid(const char* hex, uint8_t* out, size_t out_len);
-static bool ami_tool_scene_generate_prepare_dump(AmiToolApp* app, const char* id_hex);
+static bool ami_tool_scene_generate_prepare_dump(
+    AmiToolApp* app,
+    const char* id_hex,
+    const char** error_message);
 
 static void ami_tool_scene_generate_clear_selected_game(AmiToolApp* app) {
     if(app->generate_selected_game) {
@@ -109,13 +112,21 @@ static bool ami_tool_scene_generate_parse_uuid(const char* hex, uint8_t* out, si
     return true;
 }
 
-static bool ami_tool_scene_generate_prepare_dump(AmiToolApp* app, const char* id_hex) {
+/* Reporting the failure reason is adapted from PR #5 by savemosca. */
+static bool ami_tool_scene_generate_prepare_dump(
+    AmiToolApp* app,
+    const char* id_hex,
+    const char** error_message) {
+    furi_assert(error_message);
+
     if(!app || !app->tag_data || !id_hex) {
+        *error_message = "Missing data buffer";
         return false;
     }
 
     uint8_t uuid[8];
     if(!ami_tool_scene_generate_parse_uuid(id_hex, uuid, sizeof(uuid))) {
+        *error_message = "Invalid character ID";
         return false;
     }
 
@@ -124,10 +135,12 @@ static bool ami_tool_scene_generate_prepare_dump(AmiToolApp* app, const char* id
     Ntag21xMetadataHeader header;
     RfidxStatus status = amiibo_generate(uuid, app->tag_data, &header);
     if(status != RFIDX_OK) {
+        *error_message = "Tag data setup failed";
         return false;
     }
 
     if(!ami_tool_has_retail_key(app)) {
+        *error_message = "Retail key not loaded";
         return false;
     }
 
@@ -137,24 +150,29 @@ static bool ami_tool_scene_generate_prepare_dump(AmiToolApp* app, const char* id
 
     status = amiibo_derive_key(&keys->data, app->tag_data, &data_key);
     if(status != RFIDX_OK) {
+        *error_message = "Data key derivation failed";
         return false;
     }
     status = amiibo_derive_key(&keys->tag, app->tag_data, &tag_key);
     if(status != RFIDX_OK) {
+        *error_message = "Tag key derivation failed";
         return false;
     }
 
     status = amiibo_sign_payload(&tag_key, &data_key, app->tag_data);
     if(status != RFIDX_OK) {
+        *error_message = "Signing failed";
         return false;
     }
 
     status = amiibo_cipher(&data_key, app->tag_data);
     if(status != RFIDX_OK) {
+        *error_message = "Encryption failed";
         return false;
     }
 
     if(app->tag_data->pages_total < 2) {
+        *error_message = "Invalid page count";
         return false;
     }
 
@@ -892,10 +910,12 @@ static void ami_tool_scene_generate_show_amiibo_placeholder(AmiToolApp* app, siz
     memcpy(id_hex, furi_string_get_cstr(id_str), id_len);
     id_hex[id_len] = '\0';
 
-    if(!ami_tool_scene_generate_prepare_dump(app, id_hex)) {
+    const char* error_message = "Unknown error";
+    if(!ami_tool_scene_generate_prepare_dump(app, id_hex, &error_message)) {
         furi_string_printf(
             app->text_box_store,
-            "Unable to generate Amiibo dump.\n\nID: %s",
+            "Unable to generate Amiibo dump.\n\n%s\nID: %s",
+            error_message,
             id_hex[0] ? id_hex : "Unknown");
         ami_tool_scene_generate_commit_text_view(
             app, AmiToolGenerateStateMessage, AmiToolGenerateStateAmiiboList);

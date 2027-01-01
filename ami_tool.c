@@ -9,6 +9,41 @@ static void ami_tool_reset_retail_key(AmiToolApp* app) {
     app->retail_key_loaded = false;
 }
 
+/*
+ * Structure check for key_retail.bin, so that a wrong file of the right size is
+ * rejected instead of producing invalid dumps. From PR #3 by savemosca.
+ */
+static bool ami_tool_is_printable_key_string(const char* value, size_t size) {
+    for(size_t i = 0; i < size; i++) {
+        if(value[i] == '\0') {
+            return true;
+        }
+        if((unsigned char)value[i] < 0x20U || (unsigned char)value[i] > 0x7EU) {
+            return false;
+        }
+    }
+    return false;
+}
+
+static bool ami_tool_retail_key_has_valid_structure(const uint8_t* key, size_t key_size) {
+    if(key_size != sizeof(DumpedKeys)) {
+        return false;
+    }
+
+    const DumpedKeys* keys = (const DumpedKeys*)key;
+    const DumpedKeySingle* parts[] = {&keys->data, &keys->tag};
+    for(size_t i = 0; i < COUNT_OF(parts); i++) {
+        if(parts[i]->magicBytesSize != 14U && parts[i]->magicBytesSize != 16U) {
+            return false;
+        }
+        if(!ami_tool_is_printable_key_string(
+               parts[i]->typeString, sizeof(parts[i]->typeString))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /* Forward declarations of callbacks */
 static bool ami_tool_custom_event_callback(void* context, uint32_t event);
 static bool ami_tool_back_event_callback(void* context);
@@ -301,13 +336,15 @@ AmiToolRetailKeyStatus ami_tool_load_retail_key(AmiToolApp* app) {
         if(read == AMI_TOOL_RETAIL_KEY_SIZE) {
             uint8_t extra = 0;
             size_t extra_read = storage_file_read(file, &extra, 1);
-            if(extra_read == 0) {
+            if(extra_read == 0 &&
+               ami_tool_retail_key_has_valid_structure(app->retail_key, read)) {
                 app->retail_key_size = read;
                 app->retail_key_loaded = true;
                 status = AmiToolRetailKeyStatusOk;
             } else {
                 ami_tool_reset_retail_key(app);
-                status = AmiToolRetailKeyStatusInvalidSize;
+                status = (extra_read == 0) ? AmiToolRetailKeyStatusInvalidFormat :
+                                             AmiToolRetailKeyStatusInvalidSize;
             }
         } else {
             ami_tool_reset_retail_key(app);

@@ -1,6 +1,9 @@
 name: "Flipper Zero: build & release"
 
+# Pull request builds and the asset check are adapted from PR #6 by savemosca.
 on:
+  pull_request:
+  workflow_dispatch:
   push:
     tags:
       - "v*"
@@ -16,6 +19,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Check asset files
+        run: python3 tests/check_assets.py
+
       - name: Build with uFBT (release SDK)
         id: ufbt
         uses: flipperdevices/flipperzero-ufbt-action@v0.1
@@ -24,6 +30,7 @@ jobs:
           sdk-channel: release
 
       - name: Create GitHub Release + upload artifacts
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
